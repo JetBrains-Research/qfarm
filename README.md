@@ -25,16 +25,16 @@ From the project root:
 The runnable JAR is generated at:
 
 ```bash
-build/libs/qfarm-<version>.jar
+build/libs/qfarm-0.1.build.jar
 ```
 
-Rebuild the JAR whenever you modify the source code.
+The examples below write it as `qfarm.jar`. Rebuild the JAR whenever you modify the source code.
 
 ---
 
 ## 2. Command-Line Interface
 
-QFARM now uses a **multi-command CLI**. The general syntax is:
+QFARM has a **multi-command CLI**. The general syntax is:
 
 ```bash
 java -jar qfarm.jar <command> [options]
@@ -45,6 +45,7 @@ Available commands:
 - `check` — inspect a dataset and verify whether it is ready for QFARM
 - `search` — run the rule mining algorithm
 - `validate` — validate rules produced by a previous QFARM run
+- `analyze` — post-process a finished `search` run (node scores, agreement, clustering)
 
 Command-specific help is available through:
 
@@ -52,6 +53,7 @@ Command-specific help is available through:
 java -jar qfarm.jar check --help
 java -jar qfarm.jar search --help
 java -jar qfarm.jar validate --help
+java -jar qfarm.jar analyze --help
 ```
 
 ---
@@ -316,7 +318,7 @@ MIN,6.0
 4.0,MAX
 ```
 
-⚠️ **zsh note**: quote bracket expressions if used:
+**zsh note**: quote bracket expressions if used:
 
 ```bash
 --rhs-range-percentile "[90,100]"
@@ -327,12 +329,15 @@ MIN,6.0
 ## Optional Hyperparameters
 
 All hyperparameters can be overridden through CLI flags.  
-Any parameter not provided falls back to defaults defined in `HyperParameters`.
+Any parameter not provided falls back to the defaults in `HyperParameters` (stop criterion: `StopCriterionParams`).
 
 ### Output
 
 `--name` (default: test_run)  
-Name of the current run.
+Name of the run. Results go to `results/<name>_<yyyyMMdd_HHmmss>/`; a `/` in the name creates subfolders (e.g. `--name tuning/friedman` → `results/tuning/friedman_<timestamp>/`).
+
+`--seed` (default: 42)  
+Seed for the random number generators. The evolutions run on several threads, so two runs with the same seed can still give slightly different trees.
 
 ---
 
@@ -373,8 +378,8 @@ Maximum number of children for the root node.
 
 ### Evolution parameters
 
-`--evo-cheap-pop` (default: 100)  
-Population size used in the **cheap (initial) evolution phase**. 
+`--evo-cheap-pop` (default: 200)  
+Population size used in the **cheap (initial) evolution phase**. Use 150 for wide datasets (thousands of columns); keep it at 150 or more, the stop criterion is not safe for smaller populations. 
 
 `--evo-cheap-gen` (default: 100)  
 Number of generations for the cheap evolution phase.  
@@ -384,6 +389,34 @@ Population size used in the **full evolution phase**.
 
 `--evo-full-gen` (default: 500)  
 Number of generations for the full evolution phase. 
+
+`--evo-cheap-gen` and `--evo-full-gen` are the maximum: each evolution usually ends earlier through the stop criterion below.
+
+---
+
+### Stop criterion
+
+Rudenko and Schoenauer (2004). For every generation, d is the largest crowding distance among the first-front individuals. An evolution (cheap or full) stops once the standard deviation of d over the last `--stop-window` generations is at most
+
+```text
+limit = max(stop-std-limit, stop-std-per-pop / population)
+```
+
+using the evolution's own population. With the defaults the limit is 0.035 at population 200, 0.023 at 300 and 0.02 from 350 up.
+
+`--stop-window` (default: 40)  
+Window L: number of consecutive generations over which d must be stable. An evolution cannot stop before generation L.
+
+`--stop-std-limit` (default: 0.02)  
+Fixed part and lower bound of the limit.
+
+`--stop-std-per-pop` (default: 7)  
+Population-scaled part of the limit.
+
+`--stop-std-fixed` (no default)  
+Use one fixed limit for every population instead of the formula, e.g. `--stop-std-fixed 0.03`. Cannot be combined with `--stop-std-limit` or `--stop-std-per-pop`.
+
+The settings used are written to `log.jsonl` (metadata line) and `tree.jsonl` (`stop_criterion`).
 
 ---
 
@@ -424,44 +457,36 @@ Examples:
 `--rand-auc-cols` (default: 1000)  
 Number of random columns used to generate the level-1 empirical AUC baseline.
 
-### Dataset & run metadata
-
---excl-cols (default: [])  
-    Comma-separated list of column names to exclude from the dataset before rule mining.
-
-    Example:
-        --excl-cols ID,Timestamp
-
---name (default: auto-generated)  
-    Optional run name / experiment label.
-    Used for logging, plots, output directories, and DOT URLs.
-
-    Example:
-        --name experiment_1
-
 ---
 
 ## Full Example
 
+Every `search` option, each set to its default value (except the required ones and `--excl-cols`). Use `--rhs-range LO,HI` instead of `--rhs-range-percentile` for an absolute range, and `--stop-std-fixed VALUE` instead of `--stop-std-limit` / `--stop-std-per-pop` for a fixed stop limit.
+
 ```bash
 java -jar qfarm.jar search \
-  --data data/friedman.csv \
+  --data data/friedman1.csv \
   --rhs y \
   --rhs-range-percentile 80,100 \
-  --name KB-friedman \
+  --name friedman-full \
+  --seed 42 \
+  --excl-cols X9 \
   --min-support 1 \
-  --max-support 500 \
-  --max-children 3 \
-  --max-depth 5 \
-  --max-first-children 5 \
-  --alpha-threshold 0.01 \
-  --evo-cheap-pop 100 \
+  --max-support 1000000 \
+  --max-width 0.8 \
+  --max-depth 2 \
+  --max-children 1 \
+  --max-first-children 4 \
+  --evo-cheap-pop 200 \
   --evo-cheap-gen 100 \
   --evo-full-pop 500 \
   --evo-full-gen 500 \
-  --max-width 0.8 \
+  --stop-window 40 \
+  --stop-std-limit 0.02 \
+  --stop-std-per-pop 7 \
   --prob-mutation 0.75 \
   --std-mutation 0.02 \
+  --alpha-threshold 0.05 \
   --roc-comp cp \
   --rand-auc-cols 1000
 ```
@@ -549,8 +574,8 @@ Validate a previously generated QFARM rule tree on another dataset.
 
 ```bash
 java -jar qfarm.jar validate \
-  --data <path/to.csv>
-  --rules <path/to.jsonl>
+  --data <path/to.csv> \
+  --rules <path/to/log.jsonl>
 ```
 
 ---
@@ -561,7 +586,10 @@ java -jar qfarm.jar validate \
 Path to dataset used for validation.
 
 `--rules` (required)  
-Path to the JSONL file containing rules generated from a previous run.
+Path to the `log.jsonl` of a previous `search` run (not `tree.jsonl`).
+
+`--seed` (default: the seed of the original run)  
+Seed for the random number generators.
 
 `--min-support`  
 Override minimum support during validation/reconstruction.
@@ -569,28 +597,31 @@ Override minimum support during validation/reconstruction.
 `--max-support`  
 Override maximum support during validation/reconstruction.
 
-`--spearman-threshold`  
+`--spearman-threshold` (default: 0.2)  
 Threshold for smoothed Spearman distance validation during reconstruction.
+
+All other hyperparameters and the stop-criterion settings of the original run are restored from the metadata line of `log.jsonl` (logs written before the stop settings were stored use the default stop settings). Results go to `results/validation_<original run name>_<timestamp>/`.
 
 ---
 
 ## Example
 
 ```bash
-java -jar build/libs/qfarm-0.1.build.jar validate \
+java -jar qfarm.jar validate \
   --data data.csv \
-  --rules /path/to/previous_run/log.jsonl \
+  --rules results/previous_run_<timestamp>/log.jsonl \
   --min-support 5 \
   --max-support 500 \
   --spearman-threshold 0.20
 ```
 
-# 🧠 Notes
+# Notes
 
-- The CLI is built using **Clikt** and exposes independent `check`, `search`, and `validate` subcommands.
+- The CLI is built using **Clikt** and exposes independent `check`, `search`, `validate` and `analyze` subcommands.
 - `check` performs dataset and optional RHS inspection without running the genetic algorithm.
 - `search` performs QFARM rule discovery.
 - `validate` restores rule metadata from a previous JSONL log and re-evaluates the rules on another dataset.
+- `analyze` reads `tree.jsonl` of a finished `search` run; it writes to `analysis/` inside that run's directory.
 - Running `check` before `search` is recommended when introducing a new dataset.
 
 ---
@@ -599,12 +630,12 @@ java -jar build/libs/qfarm-0.1.build.jar validate \
 
 Both `search` and `validate` commands produce a full set of result files inside a run-specific directory:
 
-    results/<run_name>/
-    ├── validation_summary.txt      (only for validate)
+    results/<run_name>_<timestamp>/
+    ├── validation_summary.txt          (only for validate)
     ├── final_rules_summary.txt
     ├── final_rules_table.csv
-    ├── tree.jsonl                  (only for search)
-    ├── representative_rules.txt
+    ├── tree.jsonl                      (only for search)
+    ├── representative_rules_table.tsv
     ├── log.jsonl
     ├── full_tree.dot
     ├── full_tree.svg
@@ -630,11 +661,11 @@ Both `search` and `validate` commands produce a full set of result files inside 
 - `final_rules_table.csv`  
   Tabular export of fronts (attribute combinations) and their metrics.
 
-- `representative_rules.txt`  
+- `representative_rules_table.tsv`  
   Selected subset of representative rules from final fronts.
 
 - `log.jsonl`  
-  NDJSON log with detailed step-by-step execution (serves as input for validation procedure).
+  NDJSON log with detailed step-by-step execution (serves as input for validation procedure). The first line holds the hyperparameters and stop-criterion settings.
 
 - `full_tree.dot`  
   GraphViz representation of the rule tree.
@@ -652,17 +683,23 @@ Both `search` and `validate` commands produce a full set of result files inside 
   round-trip exactly; non-finite values are strings (`"NaN"`).
 
   - `"type": "metadata"` (first line): `schema_version`, `qfarm_commit`, `startedAt`,
-    `parameters` (all hyperparameters), `rhs` (`attribute`, `lo`, `hi`), `dataset`
-    (`path`, `sha256`, `n_rows`, `columns` in input order, `n_pos`, `n_neg`) and
-    `conventions`.
+    `parameters` (all hyperparameters), `stop_criterion` (stop settings), `rhs`
+    (`attribute`, `lo`, `hi`), `dataset` (`path`, `sha256`, `n_rows`, `columns` in input
+    order, `n_pos`, `n_neg`) and `conventions` (a description of every field, written
+    into the file itself).
   - `"type": "node"`: one line per node in `final_rules_table.csv`. Fields: `createdAt`,
     `key` (the `front_plots/<key>_pf.html` stem, e.g. `X3_AND_X1`), `nID` (id in
     `final_rules_table.csv`), `parent_key` (`null` at depth 1), `depth`, `attributes`
     (in the order added), `children`, `test` (`random_auc_baseline` at depth 1,
     `delong` otherwise), `auc`, `parent_auc`, `delong` (`z`, `p_one_sided`,
     `p_two_sided`, `var_parent`, `var_child`, `covariance`), `random_auc_p`,
-    `random_auc_p_adjusted`, `delta_area`, `total_area`, `n_rules` and `rules`.
-  - `"type": "summary"` (last line): `runName`, `totalRuntimeSeconds`, `finishedAt`.
+    `random_auc_p_adjusted`, `delta_area`, `total_area`, `n_rules`, `rules`,
+    `evolution` (the node's full evolution: `phase`, `population_size`,
+    `max_generations`, `generations`, `seconds`, `evolve_seconds`, `stop_mode`,
+    `stop_generation`), and `n_rules_at_stop` / `rules_at_stop` (stop-criterion
+    analysis mode only, otherwise `null`).
+  - `"type": "summary"` (last line): `runName`, `totalRuntimeSeconds`, `evolutions`
+    (count, generations and seconds summed per phase, CHEAP and FULL), `finishedAt`.
   - `rules` (per node, the node's final Pareto front): `rule_id`, `support`,
     `confidence`, `tp`, `fp`, `tn`, `fn`, `objectives` (NSGA-II fitness:
     `[support, confidence]`) and `conditions` (list of `attribute`, `kind`
@@ -680,10 +717,14 @@ Both `search` and `validate` commands produce a full set of result files inside 
 
 ## Developer Mode
 
-To run without rebuilding the JAR each time, add this to `build.gradle.kts`:
+To run without rebuilding the JAR each time, add the `application` plugin to `build.gradle.kts`:
+
+    plugins {
+        application
+    }
 
     application {
-        mainClass = "MainKt"
+        mainClass = "org.jetbrains.bio.qfarm.MainKt"
     }
 
 Run `check` with:
@@ -708,7 +749,20 @@ Run `validate` with:
 
 ## Repository Structure (high-level)
 
-...
+Sources are in `src/main/kotlin/org/jetbrains/bio/qfarm/`:
+
+    Main.kt, *Command.kt   CLI entry point and the check / search / validate / analyze commands
+    params/                hyperparameters and stop-criterion settings
+    core/                  genes, chromosomes, mutation, support constraint
+    evolution/             NSGA-II runs, rule-tree search (search/), stop criterion (stopping/)
+    evaluation/            k-d tree rule counting, metrics, random-AUC baseline
+    statistics/delong/     DeLong test
+    compare/               label comparison used by validate (smoothed Spearman, KS)
+    output/                result files: fronts, logs, tree, tree.jsonl export
+    visualization/         Pareto-front and ROC plots
+    analyze/               the analyze command
+    logger/, util/         progress output, dataset loading, helpers
+
 ---
 
 ## Contributing
@@ -729,5 +783,5 @@ Run `validate` with:
 
 ## License
 
-...
+MIT, see [LICENSE](LICENSE).
 

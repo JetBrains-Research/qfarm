@@ -29,7 +29,10 @@ enum class StopMode {
 
 /**
  * Settings of the evolution stop criterion, kept in one place.
- * Not exposed on the CLI yet: change the defaults below.
+ * `search` sets [windowLength], [maxStdDev] and [limitPerIndividual] from the command line
+ * (--stop-window, --stop-std-limit, --stop-std-per-pop; --stop-std-fixed X = maxStdDev X with
+ * limitPerIndividual 0); the values below are the defaults.
+ * `validate` restores the settings of the original run from its log.jsonl.
  *
  * Criterion: Rudenko and Schoenauer (2004), "A steady performance stopping criterion for
  * Pareto-based evolutionary algorithms". d(l) is the largest crowding distance among the
@@ -40,7 +43,6 @@ enum class StopMode {
  * follows the evolution's population: limit = max([maxStdDev], [limitPerIndividual] / population),
  * see [limitFor]. With the defaults: 0.035 at the default cheap population 200, 0.047 at 150,
  * 0.023 at full population 300, 0.02 from 350 up. Each evolution, cheap or full, gets the limit of its own population.
- * Tuning: `.claude/stop_param_tuning/final_report/` (window 40, constant 7, Friedman1 and two real datasets).
  * Below population 150 the rule is not recommended (small fronts are too jumpy to stop safely).
  */
 @Serializable
@@ -101,5 +103,5 @@ data class StopCriterionParams(
     }
 }
 
-/** Active stop-criterion settings. */
-val stopParams = StopCriterionParams()
+/** Active stop-criterion settings; mutable so the CLI (search) and validate can override them. */
+var stopParams = StopCriterionParams()

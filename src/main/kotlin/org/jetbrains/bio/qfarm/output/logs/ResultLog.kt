@@ -4,6 +4,8 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.jetbrains.bio.qfarm.params.HyperParameters
+import org.jetbrains.bio.qfarm.params.StopCriterionParams
+import org.jetbrains.bio.qfarm.params.stopParams
 import org.jetbrains.bio.qfarm.columnNames
 import org.jetbrains.bio.qfarm.statistics.delong.DeLongResult
 import java.io.BufferedWriter
@@ -41,6 +43,8 @@ data class RunMetadata(
     val rhs: RHS,
     val hyperparameters: HyperParameters,
     val timestamp: String,
+    /** Stop-criterion settings of the run; null in logs written before they were stored. */
+    val stopCriterion: StopCriterionParams? = null,
 )
 
 @Serializable
@@ -96,6 +100,7 @@ class RuleTreeJsonWriter(
             rhs = rhs,
             hyperparameters = hp,
             timestamp = Instant.now().toString(),
+            stopCriterion = stopParams,
         )
         writer.appendLine(json.encodeToString(meta))
         writer.flush()
