@@ -4,23 +4,24 @@ import org.jetbrains.bio.qfarm.VALIDATION_PROGRESS
 import org.jetbrains.bio.qfarm.columnNames
 import org.jetbrains.bio.qfarm.compare.extractBarsFromLabel
 import org.jetbrains.bio.qfarm.compare.smoothedSpearmanPerNode
-import org.jetbrains.bio.qfarm.datasetWithHeader
-import org.jetbrains.bio.qfarm.evaluation.random.RandomAucBaseline
-import org.jetbrains.bio.qfarm.evaluation.random.bonferroniCorrect
-import org.jetbrains.bio.qfarm.evaluation.random.empiricalAucPValueGreater
-import org.jetbrains.bio.qfarm.evaluation.fronts.frontDistance
 import org.jetbrains.bio.qfarm.evolution.ScoredFront
-import org.jetbrains.bio.qfarm.evolution.fullTopRange
 import org.jetbrains.bio.qfarm.logger.ValidationRuleTiming
 import org.jetbrains.bio.qfarm.output.logs.RuleTreeRow
 import org.jetbrains.bio.qfarm.output.logs.recordStep
-import org.jetbrains.bio.qfarm.statistics.delong.AUC
-import org.jetbrains.bio.qfarm.statistics.delong.DeLong
 import org.jetbrains.bio.qfarm.params.CYAN
 import org.jetbrains.bio.qfarm.params.RESET
 import org.jetbrains.bio.qfarm.params.hp
 import org.jetbrains.bio.qfarm.util.readLHS
 
+/**
+ * Re-evolves the rules of a previous run on the current dataset, in the order of `log.jsonl`.
+ *
+ * Siblings (rules with the same parent) only need the parent's front, so they are evaluated
+ * together in parallel, as in search: evolution, ROC test and plots, when the first of them is
+ * reached. The parent always comes before its children in `log.jsonl` (depth-first order).
+ * Recording (tree, log.jsonl, failures, progress) then stays one rule at a time in file order,
+ * so the outputs are written in the same order as before.
+ */
 fun reevaluateTree(
     rows: List<RuleTreeRow>
 ) {
@@ -35,12 +36,37 @@ fun reevaluateTree(
             row.rule.size == 1
         }
 
-    for (row in rows) {
+    val decodedRows =
+        rows.map { row -> row to decodeRule(row) }
+
+    val siblingsByPrefix: Map<List<Int>, List<DecodedRule>> =
+        decodedRows.groupBy({ it.second.prefix }, { it.second })
+
+    val evaluated =
+        mutableMapOf<List<Int>, EvaluatedRule>()
+
+    for ((row, decoded) in decodedRows) {
+
+        if (decoded.attrs !in evaluated) {
+            val group =
+                siblingsByPrefix.getValue(decoded.prefix)
+                    .filter { it.attrs !in evaluated }
+                    .distinctBy { it.attrs }
+
+            evaluated +=
+                evaluateSiblings(
+                    prefix = decoded.prefix,
+                    group = group,
+                    frontMap = frontMap,
+                    level1TestCount = level1TestCount
+                )
+        }
+
         val ruleStartNano =
             System.nanoTime()
 
-        val decoded =
-            decodeRule(row)
+        val e =
+            evaluated.getValue(decoded.attrs)
 
         val depth =
             decoded.attrs.size
@@ -56,103 +82,21 @@ fun reevaluateTree(
                     "$ruleLabel $RESET"
         )
 
-        // ============================================================
-        // Parent resolution
-        // ============================================================
-
         val parent =
             resolveParent(
                 decoded.prefix,
                 frontMap
             )
 
-        // ============================================================
-        // Full evolution
-        // ============================================================
-
-        val evolutionStartNano =
-            System.nanoTime()
-
-        val front =
-            fullTopRange(
-                attributes =
-                    decoded.attrs,
-                parentFront =
-                    parent.frontForEvolution
-            )
-
-        val evolutionSeconds =
-            (
-                    System.nanoTime() -
-                            evolutionStartNano
-                    ) / 1_000_000_000.0
+        val front = e.front
+        val delong = e.delong
+        val auc = e.auc
+        val randomAucP = e.randomAucP
+        val randomAucAdjustedP = e.randomAucAdjustedP
+        val evolutionSeconds = e.evolutionSeconds
 
         frontMap[decoded.attrs] =
             front
-
-        // ============================================================
-        // ROC / AUC validation
-        // ============================================================
-
-        val delong =
-            if (!isLevel1) {
-                val parentScored =
-                    parent.scored
-                        ?: error(
-                            "Missing parent front for " +
-                                    ruleLabel
-                        )
-
-                DeLong.compare(
-                    datasetWithHeader.labels,
-                    parentScored.scores,
-                    front.scores
-                )
-            } else {
-                null
-            }
-
-        val auc =
-            if (isLevel1) {
-                AUC.compute(
-                    datasetWithHeader.labels,
-                    front.scores
-                )
-            } else {
-                delong?.auc2
-            }
-
-        val randomAucP =
-            if (isLevel1) {
-                RandomAucBaseline.requireReady()
-
-                empiricalAucPValueGreater(
-                    observedAuc =
-                        auc
-                            ?: error(
-                                "Missing level-1 AUC"
-                            ),
-                    randomAucs =
-                        RandomAucBaseline.aucs
-                )
-            } else {
-                null
-            }
-
-        val randomAucAdjustedP =
-            if (isLevel1) {
-                bonferroniCorrect(
-                    rawP =
-                        randomAucP
-                            ?: error(
-                                "Missing level-1 random AUC p-value"
-                            ),
-                    nTests =
-                        level1TestCount
-                )
-            } else {
-                null
-            }
 
         val rocPass =
             if (isLevel1) {
@@ -162,14 +106,6 @@ fun reevaluateTree(
                 delong!!.pOneSided <
                         hp.alphaThreshold
             }
-
-        val improvement =
-            parent.scored?.let {
-                frontDistance(
-                    it.front,
-                    front.front
-                )
-            } ?: 0.0
 
         val node =
             recordStep(
@@ -182,17 +118,9 @@ fun reevaluateTree(
                 parentScoredFront =
                     parent.scored,
                 meta =
-                    mapOf(
-                        "depth" to depth,
-                        "improvement" to improvement,
-
-                        "deLong" to delong,
-
-                        "auc" to auc,
-                        "randomAucP" to randomAucP,
-                        "randomAucAdjustedP" to
-                                randomAucAdjustedP
-                    )
+                    e.meta,
+                prerendered =
+                    e.plots
             )
 
         // ============================================================
@@ -381,17 +309,12 @@ fun reevaluateTree(
         // Progress update
         // ============================================================
 
-        val totalRuleSeconds =
+        // the parallel part is counted in evolutionSeconds; this is the serial part only
+        val validationSeconds =
             (
                     System.nanoTime() -
                             ruleStartNano
                     ) / 1_000_000_000.0
-
-        val validationSeconds =
-            (
-                    totalRuleSeconds -
-                            evolutionSeconds
-                    ).coerceAtLeast(0.0)
 
         VALIDATION_PROGRESS.ruleFinished(
             ValidationRuleTiming(
