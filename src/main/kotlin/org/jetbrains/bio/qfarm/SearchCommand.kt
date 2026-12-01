@@ -3,9 +3,11 @@ package org.jetbrains.bio.qfarm
 import org.jetbrains.bio.qfarm.params.hp
 import com.github.ajalt.clikt.core.CliktCommand
 import com.github.ajalt.clikt.core.Context
+import com.github.ajalt.clikt.core.UsageError
 import com.github.ajalt.clikt.parameters.options.*
 import com.github.ajalt.clikt.parameters.types.*
 import org.jetbrains.bio.qfarm.params.RocComparisonMode
+import org.jetbrains.bio.qfarm.params.stopParams
 import org.jetbrains.bio.qfarm.util.parseAbsoluteRange
 import org.jetbrains.bio.qfarm.util.parsePercentileRange
 
@@ -68,7 +70,7 @@ class SearchCommand : CliktCommand(name = "search") {
             --max-depth 5 \
             --max-first-children 5 \
             --alpha-threshold 0.01 \
-            --evo-cheap-pop 100 \
+            --evo-cheap-pop 200 \
             --evo-cheap-gen 100 \
             --evo-full-pop 500 \
             --evo-full-gen 500 \
@@ -76,7 +78,16 @@ class SearchCommand : CliktCommand(name = "search") {
             --std-mutation 0.02 \
             --max-width 0.8 \
             --roc-comp cp \
-            --rand-auc-cols 1000
+            --rand-auc-cols 1000 \
+            --stop-window 40 \
+            --stop-std-limit 0.02 \
+            --stop-std-per-pop 7
+
+        Stop criterion: each evolution (cheap and full) ends once the
+        standard deviation of d over the last --stop-window generations is
+        at most max(--stop-std-limit, --stop-std-per-pop / population),
+        or at most --stop-std-fixed for every population; --evo-*-gen stays
+        the cap.
     """.trimIndent()
 
     // =====================================================================
@@ -133,8 +144,9 @@ class SearchCommand : CliktCommand(name = "search") {
         "--seed",
         metavar = "LONG",
         help = """
-        Seed controlling all random number generation.
-        Runs executed with the same seed and configuration are reproducible.
+        Seed for the random number generators. The evolutions run on
+        several threads, so two runs with the same seed and configuration
+        can still give slightly different trees.
         Default: ${hp.seed}.
     """.trimIndent()
     ).long()
@@ -223,6 +235,9 @@ class SearchCommand : CliktCommand(name = "search") {
         metavar = "COUNT",
         help = """
             Population size used during the initial cheap evolution phase.
+            Use 150 for wide datasets (thousands of columns), where cheap
+            evolutions dominate the run time. Keep it at 150 or more: the
+            stop rule is not safe for smaller populations.
             Default: ${hp.popSizeCheap}.
         """.trimIndent()
     ).int()
@@ -253,6 +268,55 @@ class SearchCommand : CliktCommand(name = "search") {
             Default: ${hp.maxGenFull}.
         """.trimIndent()
     ).int()
+
+    // =====================================================================
+    // Stop criterion (Rudenko and Schoenauer 2004)
+    // =====================================================================
+
+    private val stopWindowOpt by option(
+        "--stop-window",
+        metavar = "COUNT",
+        help = """
+            Stop criterion window L: number of consecutive generations over
+            which d (the largest crowding distance on the first front) must
+            be stable. An evolution cannot stop before generation L.
+            Default: ${stopParams.windowLength}.
+        """.trimIndent()
+    ).int().restrictTo(min = 2)
+
+    private val stopStdLimitOpt by option(
+        "--stop-std-limit",
+        metavar = "VALUE",
+        help = """
+            Fixed part and lower bound of the stop limit. An evolution stops
+            once the standard deviation of d over the window is at most
+            max(stop-std-limit, stop-std-per-pop / population).
+            Default: ${stopParams.maxStdDev}.
+        """.trimIndent()
+    ).double().restrictTo(min = 0.0)
+
+    private val stopStdPerPopOpt by option(
+        "--stop-std-per-pop",
+        metavar = "VALUE",
+        help = """
+            Population-scaled part of the stop limit (see --stop-std-limit).
+            Each evolution, cheap or full, uses its own population. With the
+            defaults the limit is 0.035 at population 200, 0.023 at 300 and
+            0.02 from 350 up.
+            Default: ${stopParams.limitPerIndividual}.
+        """.trimIndent()
+    ).double().restrictTo(min = 0.0)
+
+    private val stopStdFixedOpt by option(
+        "--stop-std-fixed",
+        metavar = "VALUE",
+        help = """
+            Use one fixed stop limit for every population instead of the
+            formula: stop once the standard deviation of d over the window
+            is at most VALUE. Cannot be combined with --stop-std-limit or
+            --stop-std-per-pop.
+        """.trimIndent()
+    ).double().restrictTo(min = 0.0)
 
     // =====================================================================
     // Mutation parameters
@@ -294,7 +358,7 @@ class SearchCommand : CliktCommand(name = "search") {
         metavar = "MODE",
         help = """
             ROC comparison mode: c = child only, cp = child plus parent,
-            m = merged Pareto front. Default: ${hp.rocComparison}.
+            m = merged Pareto front. Default: ${rocModeCode(hp.rocComparison)}.
         """.trimIndent()
     )
 
@@ -313,16 +377,23 @@ class SearchCommand : CliktCommand(name = "search") {
         val hasPct = rhsPctArg != null
 
         if (!hasRange && !hasPct) {
-            error(
+            throw UsageError(
                 "Missing RHS range: provide exactly one of " +
                         "--rhs-range or --rhs-range-percentile."
             )
         }
 
         if (hasRange && hasPct) {
-            error(
+            throw UsageError(
                 "The options --rhs-range and --rhs-range-percentile are " +
                         "mutually exclusive; provide only one."
+            )
+        }
+
+        if (stopStdFixedOpt != null && (stopStdLimitOpt != null || stopStdPerPopOpt != null)) {
+            throw UsageError(
+                "--stop-std-fixed cannot be combined with --stop-std-limit " +
+                        "or --stop-std-per-pop; use either the fixed limit or the formula."
             )
         }
 
@@ -389,6 +460,18 @@ class SearchCommand : CliktCommand(name = "search") {
             rightAttribute = rhsName
         )
 
+        val window = stopWindowOpt ?: stopParams.windowLength
+        stopParams = stopParams.copy(
+            windowLength = window,
+            // the criterion needs a full window anyway; keep the earliest stop equal to it
+            minGenerations = window,
+            // fixed limit = formula with no population part: max(VALUE, 0 / population) = VALUE
+            maxStdDev = stopStdFixedOpt ?: stopStdLimitOpt ?: stopParams.maxStdDev,
+            limitPerIndividual =
+                if (stopStdFixedOpt != null) 0.0
+                else stopStdPerPopOpt ?: stopParams.limitPerIndividual
+        )
+
         initializeRandomGenerator()
 
         initEnvironment(
@@ -400,6 +483,13 @@ class SearchCommand : CliktCommand(name = "search") {
 
         runSearch()
     }
+
+    private fun rocModeCode(mode: RocComparisonMode): String =
+        when (mode) {
+            RocComparisonMode.CHILD -> "c"
+            RocComparisonMode.CHILD_PLUS_PARENT -> "cp"
+            RocComparisonMode.MERGE -> "m"
+        }
 
     private fun parseRocComparisonMode(
         value: String?
@@ -420,7 +510,7 @@ class SearchCommand : CliktCommand(name = "search") {
             "m", "merge" ->
                 RocComparisonMode.MERGE
 
-            else -> error(
+            else -> throw UsageError(
                 "Invalid --roc-comp value '$value'. Use one of:\n" +
                         "  c   child only\n" +
                         "  cp  child plus parent\n" +

@@ -7,6 +7,7 @@ import com.github.ajalt.clikt.parameters.types.double
 import com.github.ajalt.clikt.parameters.types.int
 import com.github.ajalt.clikt.parameters.types.long
 import org.jetbrains.bio.qfarm.params.hp
+import org.jetbrains.bio.qfarm.params.stopParams
 import org.jetbrains.bio.qfarm.util.validate.loadRulesJson
 
 class ValidateCommand : CliktCommand(name = "validate") {
@@ -118,6 +119,9 @@ class ValidateCommand : CliktCommand(name = "validate") {
             spearmanThreshold =
                 spearmanThresholdOpt ?: defaultSpearmanThreshold
         )
+
+        // re-evolve with the stop settings of the original run (older logs: defaults)
+        metadata.stopCriterion?.let { stopParams = it }
 
         initEnvironment(
             dataPath = dataPath,
