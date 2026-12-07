@@ -44,6 +44,28 @@ enum class CoverageTestKind {
 }
 
 /**
+ * How the coverage test treats nodes with 3 or more attributes (nodes with 1 or 2 attributes always use
+ * the normal grid).
+ */
+@Serializable
+enum class HighDimTest {
+    /** As before: normal grid up to [MultimodalityParams.maxDimensions] attributes, no test above. */
+    SKIP,
+
+    /**
+     * A coarser grid for 3+ attributes ([MultimodalityParams.coarseRowsPerCell] rows per cell), at any depth. Cells are
+     * read on their own: with 3 bins per attribute the 3^d neighbour window would span the whole grid.
+     */
+    COARSE,
+
+    /**
+     * A fixed 2-D space at any depth: the new attribute x the parent's prediction (confidence of the parent
+     * rule covering the row most specifically). The seed box comes from the rows of the flagged region.
+     */
+    PROJECTED
+}
+
+/**
  * Settings of the online epochs of the full evolution (cheap evolutions are never affected).
  *
  * After an epoch:
@@ -81,6 +103,12 @@ data class MultimodalityParams(
     val rowsPerCell: Int = 8,
     val minBins: Int = 4,
     val maxBins: Int = 20,
+    /** Treatment of nodes with 3 or more attributes (see [HighDimTest]). */
+    val highDimTest: HighDimTest = HighDimTest.SKIP,
+    /** Rows per cell of the coarse grid (HighDimTest.COARSE). */
+    val coarseRowsPerCell: Int = 40,
+    /** Fewest bins per attribute of the coarse grid. */
+    val coarseMinBins: Int = 3,
 ) {
     init {
         require(maxEpochs >= 1) { "maxEpochs must be >= 1, was $maxEpochs" }
@@ -92,6 +120,7 @@ data class MultimodalityParams(
         require(seedFraction in 0.0..1.0) { "seedFraction must be in [0, 1], was $seedFraction" }
         require(maxDimensions >= 1) { "maxDimensions must be >= 1, was $maxDimensions" }
         require(rowsPerCell >= 1 && minBins >= 2 && maxBins >= minBins) { "invalid grid settings" }
+        require(coarseRowsPerCell >= 1 && coarseMinBins >= 2 && maxBins >= coarseMinBins) { "invalid coarse grid settings" }
     }
 }
 

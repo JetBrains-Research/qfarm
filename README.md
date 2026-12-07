@@ -444,6 +444,9 @@ Nodes with more than 3 attributes are not tested and run one epoch.
 `--max-epochs` (default: 4)  
 Cap on the number of epochs per full evolution.
 
+`--high-dim-test` (default: `skip`)  
+How the coverage test treats nodes with 3 or more attributes. `skip`: normal grid up to 3 attributes, no test above. `coarse`: a coarser grid (40 rows per cell, at least 3 bins per attribute, cells read without neighbours) at any depth. `projected`: a 2-D grid at any depth, the new attribute by the parent's prediction; the seed box comes from the rows of the flagged region. Nodes with 1 or 2 attributes always use the normal grid. `tree.jsonl` records the space of every test (`coverage_tests[].space`, `bins`).
+
 The settings used are written to `log.jsonl` (metadata line, restored by `validate`) and `tree.jsonl` (`multimodality`).
 
 ---

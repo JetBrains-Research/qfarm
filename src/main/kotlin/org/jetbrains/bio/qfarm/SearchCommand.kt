@@ -353,6 +353,18 @@ class SearchCommand : CliktCommand(name = "search") {
         """.trimIndent()
     ).choice("levelsets", "frontfit")
 
+    private val highDimTestOpt by option(
+        "--high-dim-test",
+        metavar = "KIND",
+        help = """
+            How the coverage test treats nodes with 3 or more attributes (with
+            --multimodality log or epochs). skip: normal grid up to 3 attributes,
+            no test above (default). coarse: a coarser grid at any depth.
+            projected: a 2-D space at any depth, the new attribute x the
+            parent's prediction.
+        """.trimIndent()
+    ).choice("skip", "coarse", "projected")
+
     private val maxEpochsOpt by option(
         "--max-epochs",
         metavar = "COUNT",
@@ -524,6 +536,12 @@ class SearchCommand : CliktCommand(name = "search") {
                 else -> multimodalityParams.mode
             },
             maxEpochs = maxEpochsOpt ?: multimodalityParams.maxEpochs,
+            highDimTest = when (highDimTestOpt) {
+                "coarse" -> org.jetbrains.bio.qfarm.params.HighDimTest.COARSE
+                "projected" -> org.jetbrains.bio.qfarm.params.HighDimTest.PROJECTED
+                "skip" -> org.jetbrains.bio.qfarm.params.HighDimTest.SKIP
+                else -> multimodalityParams.highDimTest
+            },
             coverageTest = when (coverageTestOpt) {
                 "frontfit" -> org.jetbrains.bio.qfarm.params.CoverageTestKind.FRONT_FIT
                 "levelsets" -> org.jetbrains.bio.qfarm.params.CoverageTestKind.LEVEL_SETS

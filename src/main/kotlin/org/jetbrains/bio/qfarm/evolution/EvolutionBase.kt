@@ -36,6 +36,7 @@ import org.jetbrains.bio.qfarm.evolution.coverage.explainedness
 import org.jetbrains.bio.qfarm.evolution.coverage.frontFitTest
 import org.jetbrains.bio.qfarm.evolution.coverage.frontPredictions
 import org.jetbrains.bio.qfarm.params.CoverageTestKind
+import org.jetbrains.bio.qfarm.params.HighDimTest
 import org.jetbrains.bio.qfarm.evolution.stopping.CrowdingStabilityCriterion
 import org.jetbrains.bio.qfarm.evolution.stopping.StopMonitor
 import org.jetbrains.bio.qfarm.params.MultimodalityMode
@@ -258,6 +259,7 @@ fun runEvolution(
                 popSize = popSize,
                 attributes = fixedAttributes + searchAttributes,
                 firstFront = front,
+                parentFront = parentFront,
                 firstLast = last,
                 firstStopGeneration = monitor?.stopGeneration,
                 buildEngine = { weighted -> buildEngine(weighted) },
@@ -313,6 +315,7 @@ private fun runEpochs(
     popSize: Int,
     attributes: List<Int>,
     firstFront: ISeq<RulePheno>,
+    parentFront: ISeq<RulePheno>?,
     firstLast: EvolutionResult<AttributeGene, Vec<DoubleArray>>,
     firstStopGeneration: Long?,
     buildEngine: (Boolean) -> Engine<AttributeGene, Vec<DoubleArray>>,
@@ -345,10 +348,8 @@ private fun runEpochs(
     records += EpochRecord(1, firstLast.generation(), firstStopGeneration, firstFront.size(), firstFront.size(), true, null)
     val tests = ArrayList<CoverageTestRecord>()
 
-    val grid = if (attributes.size <= mm.maxDimensions) {
-        PercentileGrid(data, attributes, env.sortedColumns,
-            PercentileGrid.bins(rows, attributes.size, mm.rowsPerCell, mm.minBins, mm.maxBins))
-    } else null
+    val space = testSpace(mm, env, attributes, parentFront, acceptedRule = { acceptedRule(it, 0) }, base = base)
+    val grid = space?.grid
 
     var population = firstLast.population()
     var generation = firstLast.generation()
@@ -359,11 +360,17 @@ private fun runEpochs(
     try {
         while (true) {
             val explained = explainedness(accepted, rows, base, z)
-            val result = if (grid == null) {
+            val result = if (grid == null || space == null) {
                 CoverageResult(false, 1.0, 0.0, 0.0, 0, 0, null, skipped = "more than ${mm.maxDimensions} attributes")
-            } else when (mm.coverageTest) {
-                CoverageTestKind.LEVEL_SETS -> coverageTest(grid, labels, explained, mm.explainedThreshold, z, mm.shuffles, random)
-                CoverageTestKind.FRONT_FIT -> frontFitTest(grid, labels, frontPredictions(accepted, rows, base), base, z, mm.shuffles, random)
+            } else {
+                val raw = when (mm.coverageTest) {
+                    CoverageTestKind.LEVEL_SETS -> coverageTest(grid, labels, explained, mm.explainedThreshold, z, mm.shuffles, random)
+                    CoverageTestKind.FRONT_FIT -> frontFitTest(grid, labels, frontPredictions(accepted, rows, base), base, z, mm.shuffles, random,
+                        smooth = space.name != "coarse grid")
+                }
+                // in the projected space the box must come back to the node's attributes: take it from the region's rows
+                val box = if (space.name == "projected" && raw.go && raw.regionCells != null) boxFromRows(grid, raw.regionCells, data, attributes, env.sortedColumns) else raw.box
+                raw.copy(box = box, space = space.name, bins = grid.k)
             }
             tests += CoverageTestRecord(epoch, result)
             println(
@@ -467,3 +474,54 @@ private fun seedGenotype(
 
 private fun epochLabel(env: EvolutionEnvironment, attributes: List<Int>): String =
     attributes.joinToString(" AND ", "[", "]") { env.columnNames.getOrNull(it) ?: "attr#$it" }
+
+/** The space the coverage test runs in for a node (null = no test). */
+private class TestSpace(val name: String, val grid: PercentileGrid)
+
+private fun testSpace(
+    mm: MultimodalityParams,
+    env: EvolutionEnvironment,
+    attributes: List<Int>,
+    parentFront: ISeq<RulePheno>?,
+    acceptedRule: (RulePheno) -> AcceptedRule,
+    base: Double
+): TestSpace? {
+    val data = env.datasetWithHeader.data
+    val rows = data.size
+    val d = attributes.size
+    fun normal() = TestSpace("grid", PercentileGrid(data, attributes, env.sortedColumns, PercentileGrid.bins(rows, d, mm.rowsPerCell, mm.minBins, mm.maxBins)))
+    if (d <= 2) return normal()
+    return when (mm.highDimTest) {
+        HighDimTest.SKIP -> if (d <= mm.maxDimensions) normal() else null
+        HighDimTest.COARSE -> TestSpace("coarse grid", PercentileGrid(data, attributes, env.sortedColumns,
+            PercentileGrid.bins(rows, d, mm.coarseRowsPerCell, mm.coarseMinBins, mm.maxBins)))
+        HighDimTest.PROJECTED -> {
+            if (parentFront == null || parentFront.isEmpty) {
+                if (d <= mm.maxDimensions) normal() else null
+            } else {
+                val newAttr = attributes.last()
+                val parentPrediction = frontPredictions(parentFront.map { acceptedRule(it) }.asList(), rows, base)
+                val column = DoubleArray(rows) { data[it][newAttr] }
+                TestSpace("projected", PercentileGrid.fromColumns(listOf(column, parentPrediction),
+                    PercentileGrid.bins(rows, 2, mm.rowsPerCell, mm.minBins, mm.maxBins)))
+            }
+        }
+    }
+}
+
+/**
+ * Seed box of a region given by its cells: per node attribute, the 5% to 95% range of the rows' percentile
+ * positions (at least 0.05 wide).
+ */
+private fun boxFromRows(grid: PercentileGrid, cells: IntArray, data: List<DoubleArray>, attributes: List<Int>, sorted: List<DoubleArray>): List<Pair<Double, Double>> {
+    val inRegion = BooleanArray(grid.cells).also { b -> cells.forEach { b[it] = true } }
+    val rowsIn = (data.indices).filter { inRegion[grid.cellOfRow[it]] }
+    return attributes.map { a ->
+        if (rowsIn.isEmpty()) 0.0 to 1.0 else {
+            val p = rowsIn.map { PercentileGrid.percentileOf(sorted[a], data[it][a]) }.sorted()
+            var lo = p[(0.05 * (p.size - 1)).toInt()]; var hi = p[(0.95 * (p.size - 1)).toInt()]
+            if (hi - lo < 0.05) { val c = (lo + hi) / 2; lo = (c - 0.025).coerceAtLeast(0.0); hi = (lo + 0.05).coerceAtMost(1.0) }
+            lo to hi
+        }
+    }
+}

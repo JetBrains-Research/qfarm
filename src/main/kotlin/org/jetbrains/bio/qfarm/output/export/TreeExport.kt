@@ -253,6 +253,8 @@ private fun epochsJson(s: org.jetbrains.bio.qfarm.evolution.coverage.EpochsSumma
             put("unexplained_positives", r.unexplainedPositives)
             put("regions", r.regions)
             put("skipped", r.skipped)
+            put("space", r.space)
+            put("bins", r.bins)
             put("box", r.box?.let { box ->
                 buildJsonObject {
                     for ((j, b) in box.withIndex()) if (j < path.size) put(columnNames[path[j]], JsonArray(listOf(num(b.first), num(b.second))))

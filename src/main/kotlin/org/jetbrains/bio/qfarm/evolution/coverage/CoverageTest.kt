@@ -90,31 +90,23 @@ fun bestLowerBoundScores(rules: List<AcceptedRule>, rows: Int, z: Double): Doubl
  * Equal-count percentile bins of the node's attributes: the cell of every row. A value's percentile
  * is its mid-rank among the column's sorted values, so equal values share a bin.
  */
-class PercentileGrid(
-    data: List<DoubleArray>,
-    val attributes: List<Int>,
-    sortedColumns: List<DoubleArray>,
-    val k: Int
-) {
-    val d: Int = attributes.size
-    val cells: Int = k.toDouble().pow(d).toInt()
+class PercentileGrid private constructor(
+    /** Number of dimensions. */
+    val d: Int,
+    val k: Int,
     /** Bin of every row in every dimension: bin[r * d + j]. */
-    val bin = IntArray(data.size * d)
-    val cellOfRow = IntArray(data.size)
+    val bin: IntArray,
+    rows: Int
+) {
+    val cells: Int = k.toDouble().pow(d).toInt()
+    val cellOfRow = IntArray(rows)
+
+    /** Grid over the node attributes [attributes] of [data]. */
+    constructor(data: List<DoubleArray>, attributes: List<Int>, sortedColumns: List<DoubleArray>, k: Int) :
+        this(attributes.size, k, binsOf(attributes.map { a -> DoubleArray(data.size) { data[it][a] } }, attributes.map { sortedColumns[it] }, k), data.size)
 
     init {
-        for ((j, a) in attributes.withIndex()) {
-            val col = sortedColumns[a]
-            val n = col.size
-            for (r in data.indices) {
-                val v = data[r][a]
-                val loIdx = lowerIndex(col, v)
-                val hiIdx = upperIndex(col, v) - 1
-                val p = if (n <= 1) 0.0 else (loIdx + hiIdx) / 2.0 / (n - 1)
-                bin[r * d + j] = min(k - 1, floor(p * k).toInt())
-            }
-        }
-        for (r in data.indices) {
+        for (r in 0 until rows) {
             var c = 0
             for (j in 0 until d) c = c * k + bin[r * d + j]
             cellOfRow[r] = c
@@ -137,6 +129,30 @@ class PercentileGrid(
     companion object {
         fun bins(rows: Int, d: Int, rowsPerCell: Int, minBins: Int, maxBins: Int): Int =
             floor((rows.toDouble() / rowsPerCell).pow(1.0 / d)).toInt().coerceIn(minBins, maxBins)
+
+        /** Grid over arbitrary per-row columns (e.g. an attribute and a prediction), equal-count bins by mid-rank. */
+        fun fromColumns(columns: List<DoubleArray>, k: Int): PercentileGrid {
+            val rows = columns.first().size
+            return PercentileGrid(columns.size, k, binsOf(columns, columns.map { it.sortedArray() }, k), rows)
+        }
+
+        /** Mid-rank percentile of [v] in the ascending [col] (equal values share it). */
+        fun percentileOf(col: DoubleArray, v: Double): Double {
+            val n = col.size
+            val loIdx = lowerIndex(col, v)
+            val hiIdx = upperIndex(col, v) - 1
+            return if (n <= 1) 0.0 else (loIdx + hiIdx) / 2.0 / (n - 1)
+        }
+
+        private fun binsOf(columns: List<DoubleArray>, sorted: List<DoubleArray>, k: Int): IntArray {
+            val d = columns.size
+            val rows = columns.first().size
+            val out = IntArray(rows * d)
+            for (j in 0 until d) for (r in 0 until rows) {
+                out[r * d + j] = min(k - 1, floor(percentileOf(sorted[j], columns[j][r]) * k).toInt())
+            }
+            return out
+        }
 
         private fun lowerIndex(a: DoubleArray, v: Double): Int {
             var lo = 0; var hi = a.size
@@ -161,7 +177,13 @@ data class CoverageResult(
     val unexplainedPositives: Int,
     val regions: Int,
     val box: List<Pair<Double, Double>>?,
-    val skipped: String? = null
+    val skipped: String? = null,
+    /** Cells of the largest flagged region (to rebuild the seed box from its rows). */
+    val regionCells: IntArray? = null,
+    /** The space the test ran in: "grid", "coarse grid" or "projected" (new attribute x parent prediction). */
+    val space: String = "grid",
+    /** Bins per dimension of that space. */
+    val bins: Int = 0
 )
 
 private class Regions(val count: Int, val largestPositives: Double, val largestCells: IntArray)
@@ -294,7 +316,8 @@ fun coverageTest(
         }
         (0 until grid.d).map { j -> lo[j].toDouble() / grid.k to (hi[j] + 1).toDouble() / grid.k }
     }
-    return CoverageResult(go, (1.0 + atLeast) / (1.0 + shuffles), obs.largestPositives, nullMax, unexplained, obs.count, box)
+    return CoverageResult(go, (1.0 + atLeast) / (1.0 + shuffles), obs.largestPositives, nullMax, unexplained, obs.count, box,
+        regionCells = obs.largestCells)
 }
 
 /**
@@ -335,7 +358,9 @@ fun frontFitTest(
     base: Double,
     z: Double,
     draws: Int,
-    random: RandomGenerator
+    random: RandomGenerator,
+    /** Sum each cell with its neighbours (3^d window); off for coarse grids, where a window would span whole attributes. */
+    smooth: Boolean = true
 ): CoverageResult {
     val rows = labels.size
     val nCells = grid.cells
@@ -350,6 +375,7 @@ fun frontFitTest(
     val neighbours = neighbourOffsets(d, includeSelf = false)
     val coords = IntArray(d)
     fun smooth(a: DoubleArray): DoubleArray {
+        if (!smooth) return a
         val out = DoubleArray(nCells)
         for (c in 0 until nCells) {
             val base0 = grid.coordinates(c)
@@ -420,5 +446,5 @@ fun frontFitTest(
         (0 until d).map { j -> lo[j].toDouble() / k to (hi[j] + 1).toDouble() / k }
     }
     val unexplained = (0 until rows).count { labels[it] == 1 && predicted[it] <= base }
-    return CoverageResult(go, (1.0 + atLeast) / (1.0 + draws), obs, nullMax, unexplained, regionsCount, box)
+    return CoverageResult(go, (1.0 + atLeast) / (1.0 + draws), obs, nullMax, unexplained, regionsCount, box, regionCells = cells)
 }
