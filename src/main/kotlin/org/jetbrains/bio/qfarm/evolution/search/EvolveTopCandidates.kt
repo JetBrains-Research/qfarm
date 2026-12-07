@@ -77,7 +77,8 @@ fun evaluateAllAdditions(
 
                 val candidateFront = fullTopRange(
                         attributes = prefix + attr,
-                        parentFront = capturedParentFront
+                        parentFront = capturedParentFront,
+                        parentEpochs = effectiveParent?.evolution?.ruleEpochs
                     )
 
                 if (isLevel1) {

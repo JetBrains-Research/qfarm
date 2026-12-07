@@ -8,6 +8,8 @@ import com.github.ajalt.clikt.parameters.options.*
 import com.github.ajalt.clikt.parameters.types.*
 import org.jetbrains.bio.qfarm.params.RocComparisonMode
 import org.jetbrains.bio.qfarm.params.stopParams
+import org.jetbrains.bio.qfarm.params.MultimodalityMode
+import org.jetbrains.bio.qfarm.params.multimodalityParams
 import org.jetbrains.bio.qfarm.util.parseAbsoluteRange
 import org.jetbrains.bio.qfarm.util.parsePercentileRange
 
@@ -82,6 +84,10 @@ class SearchCommand : CliktCommand(name = "search") {
             --stop-window 40 \
             --stop-std-limit 0.02 \
             --stop-std-per-pop 7
+
+        Multimodality (--multimodality epochs, --max-epochs 4): after each
+        epoch of a full evolution a coverage test decides whether another
+        epoch runs on the positives the rules do not explain yet.
 
         Stop criterion: each evolution (cheap and full) ends once the
         standard deviation of d over the last --stop-window generations is
@@ -319,6 +325,44 @@ class SearchCommand : CliktCommand(name = "search") {
     ).double().restrictTo(min = 0.0)
 
     // =====================================================================
+    // Multimodality: online epochs of the full evolution
+    // =====================================================================
+
+    private val multimodalityOpt by option(
+        "--multimodality",
+        metavar = "MODE",
+        help = """
+            What the full evolution does about regions its first front leaves
+            uncovered. off: one epoch (default). log: one epoch, then the
+            coverage test runs once and its decision is written to tree.jsonl
+            (analysis only). epochs: after each epoch the coverage test decides
+            whether the unexplained positives still form a region; if so the
+            same population continues on re-weighted positives, seeded inside
+            that region (at most --max-epochs epochs).
+        """.trimIndent()
+    ).choice("off", "log", "epochs")
+
+    private val coverageTestOpt by option(
+        "--coverage-test",
+        metavar = "KIND",
+        help = """
+            Test that decides whether another epoch runs (with --multimodality
+            log or epochs). frontfit: regions with clearly more positives than
+            the rule set predicts there (default). levelsets: elevated regions
+            among the rows the rules do not explain.
+        """.trimIndent()
+    ).choice("levelsets", "frontfit")
+
+    private val maxEpochsOpt by option(
+        "--max-epochs",
+        metavar = "COUNT",
+        help = """
+            Cap on the number of epochs of one full evolution with
+            --multimodality epochs. Default: ${multimodalityParams.maxEpochs}.
+        """.trimIndent()
+    ).int().restrictTo(min = 1)
+
+    // =====================================================================
     // Mutation parameters
     // =====================================================================
 
@@ -470,6 +514,21 @@ class SearchCommand : CliktCommand(name = "search") {
             limitPerIndividual =
                 if (stopStdFixedOpt != null) 0.0
                 else stopStdPerPopOpt ?: stopParams.limitPerIndividual
+        )
+
+        multimodalityParams = multimodalityParams.copy(
+            mode = when (multimodalityOpt) {
+                "log" -> MultimodalityMode.LOG_ONLY
+                "epochs" -> MultimodalityMode.EPOCHS
+                "off" -> MultimodalityMode.OFF
+                else -> multimodalityParams.mode
+            },
+            maxEpochs = maxEpochsOpt ?: multimodalityParams.maxEpochs,
+            coverageTest = when (coverageTestOpt) {
+                "frontfit" -> org.jetbrains.bio.qfarm.params.CoverageTestKind.FRONT_FIT
+                "levelsets" -> org.jetbrains.bio.qfarm.params.CoverageTestKind.LEVEL_SETS
+                else -> multimodalityParams.coverageTest
+            }
         )
 
         initializeRandomGenerator()

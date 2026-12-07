@@ -25,19 +25,39 @@ fun paretoFrontOf(
     }
 }
 
+/**
+ * Pareto front of parent ∪ child that keeps the rules of online epochs 2+ (multimodality): those rules cover
+ * regions the first front missed and are dominated under raw (support, confidence) by design, so only the
+ * epoch-1 rules of both fronts are merged and the later rules of both are added as they are.
+ * [parentEpochs] / [childEpochs] give the epoch of each rule (null = all from epoch 1, the result is then
+ * exactly paretoFrontOf(parent ∪ child)).
+ */
+fun mergeFronts(
+    parentFront: ISeq<Phenotype<AttributeGene, Vec<DoubleArray>>>?,
+    parentEpochs: IntArray?,
+    childFront: ISeq<Phenotype<AttributeGene, Vec<DoubleArray>>>,
+    childEpochs: IntArray?
+): ISeq<Phenotype<AttributeGene, Vec<DoubleArray>>> {
+    fun split(front: ISeq<Phenotype<AttributeGene, Vec<DoubleArray>>>, epochs: IntArray?) =
+        if (epochs == null || epochs.size != front.size()) front.asList() to emptyList()
+        else front.asList().filterIndexed { i, _ -> epochs[i] == 1 } to front.asList().filterIndexed { i, _ -> epochs[i] > 1 }
+
+    val (childFirst, childLater) = split(childFront, childEpochs)
+    val (parentFirst, parentLater) =
+        if (parentFront == null) emptyList<Phenotype<AttributeGene, Vec<DoubleArray>>>() to emptyList() else split(parentFront, parentEpochs)
+
+    return paretoFrontOf(ISeq.of(parentFirst + childFirst)).append(parentLater).append(childLater)
+}
+
 fun combinedParetoFront(
     parentScoredFront: ScoredFront?,
     childScoredFront: ScoredFront
 ): ISeq<Phenotype<AttributeGene, Vec<DoubleArray>>> {
 
-    val parentFront = parentScoredFront?.front
+    val parentFront = parentScoredFront?.front?.takeIf { !it.isEmpty }
 
-    if (parentFront == null || parentFront.isEmpty) {
-        return paretoFrontOf(childScoredFront.front)
-    }
-
-    val union =
-        parentFront.append(childScoredFront.front)
-
-    return paretoFrontOf(union)
+    return mergeFronts(
+        parentFront, parentScoredFront?.evolution?.ruleEpochs,
+        childScoredFront.front, childScoredFront.evolution?.ruleEpochs
+    )
 }

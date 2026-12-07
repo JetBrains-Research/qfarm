@@ -17,11 +17,16 @@ class SupportThresholdConstraint(
     private val oracle: CountingKdTreeOracle,
     private val minSupport: Int = hp.minSupport,
     private val maxSupport: Int = hp.maxSupport,
-    private val maxAttempts: Int = 10
+    private val maxAttempts: Int = 10,
+    /**
+     * Count the support with the oracle even for evaluated individuals. Needed when the fitness is
+     * weighted (online epochs): its first objective is then the weighted support, not the row count.
+     */
+    private val rawSupportOnly: Boolean = false
 ) : Constraint<AttributeGene, Vec<DoubleArray>> {
 
     override fun test(individual: Phenotype<AttributeGene, Vec<DoubleArray>>): Boolean {
-        val sx = if (individual.isEvaluated) {
+        val sx = if (individual.isEvaluated && !rawSupportOnly) {
             individual.fitness().data()[0].toInt()
         } else {
             oracle.supportOf(individual.genotype())
@@ -35,7 +40,7 @@ class SupportThresholdConstraint(
         generation: Long
     ): Phenotype<AttributeGene, Vec<DoubleArray>> {
 
-        val sx0 = if (individual.isEvaluated) {
+        val sx0 = if (individual.isEvaluated && !rawSupportOnly) {
             individual.fitness().data()[0].toInt()
         } else {
             oracle.supportOf(individual.genotype())

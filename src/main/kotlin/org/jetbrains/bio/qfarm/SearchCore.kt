@@ -38,6 +38,7 @@ fun runSearch() {
     }
 
     EvolutionTotals.reset()
+    org.jetbrains.bio.qfarm.evolution.coverage.EpochTotals.reset()
 
     PROGRESS.runStarted()
 

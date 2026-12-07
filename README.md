@@ -420,6 +420,34 @@ The settings used are written to `log.jsonl` (metadata line) and `tree.jsonl` (`
 
 ---
 
+### Multimodality (online epochs of the full evolution)
+
+One NSGA-II front of nested boxes often covers only one region of positives: the positives at the other end of a U-shaped attribute, or a second blob. With `--multimodality epochs`, a coverage test runs after each epoch of a node's full evolution (cheap evolutions are never affected). If the test finds positives that the rules do not explain yet, another epoch runs:
+
+1. The coverage test asks whether a significant region of positives is left. See `--coverage-test`.
+2. If one is left, the positives are re-weighted by `(1 - explained)^2`, where `explained` is how well the best accepted rule covering the row explains it (Wilson lower bound of its confidence, relative to the best rule).
+3. The worst third of the population is replaced by rules inside that region, and the same population continues as a new epoch, under the stop criterion.
+4. The epoch's rules are re-evaluated on the raw counts. A rule is accepted only if its Wilson lower bound (z = 1.645) beats the base rate.
+5. The epoch is kept only if it raises the node's AUC by at least 0.005. A dropped epoch also ends the loop.
+
+Nodes with more than 3 attributes are not tested and run one epoch.
+
+`--multimodality` (default: `off`)  
+`off`: one epoch, as before.  
+`log`: one epoch; the coverage test then runs once and its decision is written to `tree.jsonl`. The rules are those of `off`.  
+`epochs`: online epochs, as described above.
+
+`--coverage-test` (default: `frontfit`)  
+`frontfit`: each row is predicted by the confidence of the most specific rule covering it (the base rate if none). The test looks for regions with clearly more positives than predicted, on a grid of equal-count percentile cells. It is calibrated with 19 label sets drawn from the predictions.  
+`levelsets`: looks for elevated regions among the rows the rules do not explain, compared against those rows' own rate. It also fires on graded edges that the wide rules already predict, so extra epochs run that are then dropped.
+
+`--max-epochs` (default: 4)  
+Cap on the number of epochs per full evolution.
+
+The settings used are written to `log.jsonl` (metadata line, restored by `validate`) and `tree.jsonl` (`multimodality`).
+
+---
+
 ### Mutation parameters
 
 `--prob-mutation` (default: 0.75)  
@@ -484,6 +512,9 @@ java -jar qfarm.jar search \
   --stop-window 40 \
   --stop-std-limit 0.02 \
   --stop-std-per-pop 7 \
+  --multimodality off \
+  --coverage-test frontfit \
+  --max-epochs 4 \
   --prob-mutation 0.75 \
   --std-mutation 0.02 \
   --alpha-threshold 0.05 \
@@ -683,7 +714,8 @@ Both `search` and `validate` commands produce a full set of result files inside 
   round-trip exactly; non-finite values are strings (`"NaN"`).
 
   - `"type": "metadata"` (first line): `schema_version`, `qfarm_commit`, `startedAt`,
-    `parameters` (all hyperparameters), `stop_criterion` (stop settings), `rhs`
+    `parameters` (all hyperparameters), `stop_criterion` (stop settings), `multimodality`
+    (multimodality settings), `rhs`
     (`attribute`, `lo`, `hi`), `dataset` (`path`, `sha256`, `n_rows`, `columns` in input
     order, `n_pos`, `n_neg`) and `conventions` (a description of every field, written
     into the file itself).
@@ -697,21 +729,32 @@ Both `search` and `validate` commands produce a full set of result files inside 
     `evolution` (the node's full evolution: `phase`, `population_size`,
     `max_generations`, `generations`, `seconds`, `evolve_seconds`, `stop_mode`,
     `stop_generation`), and `n_rules_at_stop` / `rules_at_stop` (stop-criterion
-    analysis mode only, otherwise `null`).
+    analysis mode only, otherwise `null`), and `multimodality` (`null` with
+    `--multimodality off`): `mode`, `epochs_run`, `epochs_kept`, `cap_hit`,
+    `auc_best_lower_bound`, `epochs` (per epoch: `epoch`, `generations`,
+    `stop_generation`, `front_rules`, `accepted_rules`, `kept`, `auc_gain`) and
+    `coverage_tests` (per test: `after_epoch`, `go`, `p_value`, `observed`, `null_max`,
+    `unexplained_positives`, `regions`, `skipped`, `box` = the region the next epoch is
+    seeded in, per attribute).
   - `"type": "summary"` (last line): `runName`, `totalRuntimeSeconds`, `evolutions`
-    (count, generations and seconds summed per phase, CHEAP and FULL), `finishedAt`.
+    (count, generations and seconds summed per phase, CHEAP and FULL), `epochs`
+    (evolutions, with an extra epoch run / kept, cap hits, coverage tests and how
+    many said go), `finishedAt`.
   - `rules` (per node, the node's final Pareto front): `rule_id`, `support`,
     `confidence`, `tp`, `fp`, `tn`, `fn`, `objectives` (NSGA-II fitness:
     `[support, confidence]`) and `conditions` (list of `attribute`, `kind`
     (`numeric`/`discrete`), `lo`, `hi`, `p_lo`, `p_hi`; `p_*` are the gene's percentile
-    positions in [0, 1], from which `lo`/`hi` are interpolated).
+    positions in [0, 1], from which `lo`/`hi` are interpolated),
+    and `epoch` (the epoch that found the rule; only with `--multimodality log/epochs`).
 
   Conventions: intervals are closed (`lo <= x <= hi`) for rule conditions and the RHS
   label. ROC curves are not stored; they can be rebuilt from the rules. A node's ROC
   score for a row is the number of rules covering it, with a `1e-6` tolerance on the
   bounds. Which rules count depends on `parameters.rocComparison`:
   `CHILD` uses the node's rules, `CHILD_PLUS_PARENT` adds the parent's rules, and
-  `MERGE` uses the Pareto front of both. Rows with a NaN RHS are dropped at load.
+  `MERGE` uses the Pareto front of both (with online epochs, only the epoch-1 rules of
+  parent and child are Pareto-merged; the epoch 2+ rules of both are added unfiltered, since
+  they cover other regions; node labels are built the same way). Rows with a NaN RHS are dropped at load.
 
 ---
 

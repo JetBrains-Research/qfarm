@@ -93,7 +93,9 @@ private fun evaluateOne(
             attributes =
                 decoded.attrs,
             parentFront =
-                parent.frontForEvolution
+                parent.frontForEvolution,
+            parentEpochs =
+                parent.scored?.evolution?.ruleEpochs
         )
 
     val delong =

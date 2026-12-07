@@ -25,7 +25,7 @@ import java.io.File
 import java.security.MessageDigest
 import java.time.Instant
 
-const val TREE_JSON_SCHEMA_VERSION = 5
+const val TREE_JSON_SCHEMA_VERSION = 6
 
 /** Node key: same stem as the front_plots/<key>_pf.html files. */
 private fun nodeKey(path: List<Int>): String = attrsToFileName(path)
@@ -54,6 +54,7 @@ fun writeTreeJsonl(root: RuleTreeNode, file: File, startedAt: Instant, runtimeSe
         put("startedAt", startedAt.toString())
         put("parameters", Json { encodeDefaults = true }.encodeToJsonElement(hp))
         put("stop_criterion", Json { encodeDefaults = true }.encodeToJsonElement(stopParams))
+        put("multimodality", Json { encodeDefaults = true }.encodeToJsonElement(org.jetbrains.bio.qfarm.params.multimodalityParams))
         put("rhs", buildJsonObject {
             put("attribute", columnNames[rightAttrIndex])
             put("lo", num(rightGene.lowerBound))
@@ -86,6 +87,19 @@ fun writeTreeJsonl(root: RuleTreeNode, file: File, startedAt: Instant, runtimeSe
                         "early stop would report, same format as node.rules (node.rules is then the front after " +
                         "max_generations). null in STOP (node.rules already is the front at the stop), in OFF, and when " +
                         "the criterion never fired."
+            )
+            put(
+                "multimodality",
+                "node.multimodality (FULL evolutions with metadata.multimodality.mode LOG_ONLY or EPOCHS, null with OFF): " +
+                        "epochs[] = one entry per epoch run (epoch 1 = the evolution as before; kept = false when its rules " +
+                        "raised auc_best_lower_bound by less than minAucGain and were dropped); coverage_tests[] = the test " +
+                        "after epoch after_epoch (go: the unexplained positives still form a significant region; box: that " +
+                        "region in percentiles per attribute; p_value = (1 + shuffles at least as large) / (1 + shuffles)). " +
+                        "auc_best_lower_bound: AUC of the node's rules with rows scored by the best Wilson lower bound of the " +
+                        "covering rules. node.rules[].epoch: the epoch that found the rule; node.rules is the union of the " +
+                        "kept epochs (rules of epochs 2+ are not dominated-filtered against epoch 1 under raw counts; with MERGE " +
+                        "and in node labels the parent's and the child's epoch-1 rules are Pareto-merged and the epoch 2+ rules " +
+                        "of both are added as they are)."
             )
             put(
                 "stop_criterion",
@@ -121,6 +135,9 @@ fun writeTreeJsonl(root: RuleTreeNode, file: File, startedAt: Instant, runtimeSe
                     put("seconds", num(t.seconds))
                     put("evolve_seconds", num(t.evolveSeconds))
                 })
+            })
+            put("epochs", buildJsonObject {
+                for ((k, v) in org.jetbrains.bio.qfarm.evolution.coverage.EpochTotals.snapshot()) put(k, v)
             })
             put("finishedAt", Instant.now().toString())
         })
@@ -163,16 +180,18 @@ private fun nodeJson(
     put("delta_area", num(meta["deltaArea"] as? Double))
     put("total_area", num(meta["totalArea"] as? Double))
     val stopFront = step.scoredFront.evolution?.stopFront
+    val ruleEpochs = step.scoredFront.evolution?.ruleEpochs?.takeIf { it.size == front.size() }
 
     put("n_rules", front.size())
     put("n_rules_at_stop", stopFront?.size())
     put("evolution", step.scoredFront.evolution?.let(::evolutionJson) ?: JsonNull)
-    put("rules", rulesJson(front))
+    put("multimodality", step.scoredFront.evolution?.epochs?.let { epochsJson(it, path) } ?: JsonNull)
+    put("rules", rulesJson(front, ruleEpochs))
     put("rules_at_stop", stopFront?.let(::rulesJson) ?: JsonNull)
 }
 
 /** The rules of a Pareto front, with their confusion counts on the dataset. */
-private fun rulesJson(front: ISeq<Phenotype<AttributeGene, Vec<DoubleArray>>>): JsonArray {
+private fun rulesJson(front: ISeq<Phenotype<AttributeGene, Vec<DoubleArray>>>, epochs: IntArray? = null): JsonArray {
     if (front.isEmpty) return JsonArray(emptyList())
 
     val metrics = toPFSeries(front, "Child", datasetWithHeader).metrics!!
@@ -190,6 +209,7 @@ private fun rulesJson(front: ISeq<Phenotype<AttributeGene, Vec<DoubleArray>>>): 
                 put("tn", m.tn)
                 put("fn", m.fn)
                 put("objectives", JsonArray(fitness.map(::num)))
+                if (epochs != null) put("epoch", epochs[i])
                 put("conditions", buildJsonArray {
                     for (g in lhs) if (g != null && !g.isDefault) add(buildJsonObject {
                         put("attribute", columnNames[g.attributeIndex])
@@ -203,6 +223,43 @@ private fun rulesJson(front: ISeq<Phenotype<AttributeGene, Vec<DoubleArray>>>): 
             })
         }
     }
+}
+
+private fun epochsJson(s: org.jetbrains.bio.qfarm.evolution.coverage.EpochsSummary, path: List<Int>): JsonObject = buildJsonObject {
+    put("mode", s.mode.name)
+    put("epochs_run", s.epochsRun)
+    put("epochs_kept", s.epochsKept)
+    put("cap_hit", s.capHit)
+    put("auc_best_lower_bound", num(s.aucBestLowerBound))
+    put("epochs", buildJsonArray {
+        for (e in s.epochs) add(buildJsonObject {
+            put("epoch", e.epoch)
+            put("generations", e.generations)
+            put("stop_generation", e.stopGeneration)
+            put("front_rules", e.frontRules)
+            put("accepted_rules", e.acceptedRules)
+            put("kept", e.kept)
+            put("auc_gain", num(e.aucGain))
+        })
+    })
+    put("coverage_tests", buildJsonArray {
+        for (t in s.tests) add(buildJsonObject {
+            val r = t.result
+            put("after_epoch", t.afterEpoch)
+            put("go", r.go)
+            put("p_value", num(r.pValue))
+            put("observed", num(r.observed))
+            put("null_max", num(r.nullMax))
+            put("unexplained_positives", r.unexplainedPositives)
+            put("regions", r.regions)
+            put("skipped", r.skipped)
+            put("box", r.box?.let { box ->
+                buildJsonObject {
+                    for ((j, b) in box.withIndex()) if (j < path.size) put(columnNames[path[j]], JsonArray(listOf(num(b.first), num(b.second))))
+                }
+            } ?: JsonNull)
+        })
+    })
 }
 
 private fun evolutionJson(e: EvolutionStats): JsonObject = buildJsonObject {

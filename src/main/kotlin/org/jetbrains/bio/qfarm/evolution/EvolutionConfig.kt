@@ -37,7 +37,11 @@ data class EvolutionStats(
      * Pareto front at [stopGeneration]: the rules an early stop reports. In STOP mode it is the
      * evolution's final front; in LOG_ONLY the evolution went on to maxGenerations.
      */
-    val stopFront: ISeq<Phenotype<AttributeGene, Vec<DoubleArray>>>? = null
+    val stopFront: ISeq<Phenotype<AttributeGene, Vec<DoubleArray>>>? = null,
+    /** Online epochs of a FULL evolution (null when multimodality mode is OFF or for CHEAP evolutions). */
+    val epochs: org.jetbrains.bio.qfarm.evolution.coverage.EpochsSummary? = null,
+    /** Epoch that found each rule of the evolution's front, in front order (null without epochs). */
+    val ruleEpochs: IntArray? = null
 )
 
 data class ScoredFront(

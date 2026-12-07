@@ -15,6 +15,22 @@ data class KdCountResult(
         get() = if (support == 0) 0.0 else positiveSupport.toDouble() / support
 }
 
+/**
+ * Counts of a rule with weighted positives (online epochs of the full evolution): negatives weigh 1,
+ * positive row r weighs w[r]. [weightedSupport] = negatives + weighted positives.
+ */
+data class KdWeightedCountResult(
+    val support: Int,
+    val positiveSupport: Int,
+    val weightedPositives: Double
+) {
+    val weightedSupport: Double
+        get() = (support - positiveSupport) + weightedPositives
+
+    val weightedConfidence: Double
+        get() = if (weightedSupport <= 0.0) 0.0 else weightedPositives / weightedSupport
+}
+
 class CountingKdTreeOracle(
     private val points: Array<DoubleArray>,
     private val labels: IntArray,
@@ -131,6 +147,9 @@ class CountingKdTreeOracle(
         abstract val maxBounds: DoubleArray
         abstract val count: Int
         abstract val positiveCount: Int
+
+        /** Sum of the weights of the node's positive rows; equals positiveCount without weights. */
+        var weightedPositives: Double = 0.0
     }
 
     private class LeafNode(
@@ -155,6 +174,41 @@ class CountingKdTreeOracle(
     } else {
         val indices = IntArray(points.size) { it }
         build(indices, 0, indices.size, depth = 0)
+    }
+
+    /** Weight of every positive row (by dataset row index); null = all positives weigh 1. */
+    @Volatile
+    private var positiveWeights: DoubleArray? = null
+
+    init {
+        root?.let { refreshWeights(it) }
+    }
+
+    /**
+     * Sets the weights of the positive rows used by [evaluateWeighted] (null: every positive weighs 1).
+     * Must not be called while an evaluation is running; the epochs set it between two engine runs.
+     */
+    @Synchronized
+    fun setPositiveWeights(weights: DoubleArray?) {
+        require(weights == null || weights.size == labels.size) {
+            "weights.size=${weights?.size} must equal the number of rows ${labels.size}"
+        }
+        positiveWeights = weights?.copyOf()
+        root?.let { refreshWeights(it) }
+    }
+
+    private fun refreshWeights(node: Node): Double {
+        val w = positiveWeights
+        val sum = when (node) {
+            is LeafNode -> {
+                var s = 0.0
+                for (rowIndex in node.indices) if (labels[rowIndex] == 1) s += w?.get(rowIndex) ?: 1.0
+                s
+            }
+            is InternalNode -> refreshWeights(node.left) + refreshWeights(node.right)
+        }
+        node.weightedPositives = sum
+        return sum
     }
 
     private fun fillQueryBounds(
@@ -249,6 +303,59 @@ class CountingKdTreeOracle(
         }
 
         return countRange(min, max)
+    }
+
+    /** Counts of the rule with weighted positives (see [setPositiveWeights]). */
+    fun evaluateWeighted(genotype: Genotype<AttributeGene>): KdWeightedCountResult {
+        val (min, max) = queryBuffers.get()
+        if (!fillQueryBounds(genotype = genotype, min = min, max = max)) {
+            return KdWeightedCountResult(0, 0, 0.0)
+        }
+        return countRangeWeighted(min, max)
+    }
+
+    fun countRangeWeighted(
+        queryMin: DoubleArray,
+        queryMax: DoubleArray
+    ): KdWeightedCountResult {
+        val rootNode = root ?: return KdWeightedCountResult(0, 0, 0.0)
+        val w = positiveWeights
+
+        var support = 0
+        var positiveSupport = 0
+        var weighted = 0.0
+
+        fun visit(node: Node) {
+            if (!intersects(node.minBounds, node.maxBounds, queryMin, queryMax)) return
+
+            if (containedBy(node.minBounds, node.maxBounds, queryMin, queryMax)) {
+                support += node.count
+                positiveSupport += node.positiveCount
+                weighted += node.weightedPositives
+                return
+            }
+
+            when (node) {
+                is LeafNode -> {
+                    for (rowIndex in node.indices) {
+                        if (pointInside(points[rowIndex], queryMin, queryMax)) {
+                            support++
+                            if (labels[rowIndex] == 1) {
+                                positiveSupport++
+                                weighted += w?.get(rowIndex) ?: 1.0
+                            }
+                        }
+                    }
+                }
+                is InternalNode -> {
+                    visit(node.left)
+                    visit(node.right)
+                }
+            }
+        }
+
+        visit(rootNode)
+        return KdWeightedCountResult(support, positiveSupport, weighted)
     }
 
     fun supportOf(genotype: Genotype<AttributeGene>): Int {

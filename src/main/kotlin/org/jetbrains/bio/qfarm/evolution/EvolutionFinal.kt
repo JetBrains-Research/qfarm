@@ -12,12 +12,14 @@ import org.jetbrains.bio.qfarm.params.YELLOW
 import org.jetbrains.bio.qfarm.evaluation.fronts.computeFrontScores
 import org.jetbrains.bio.qfarm.params.RocComparisonMode
 import org.jetbrains.bio.qfarm.params.hp
-import org.jetbrains.bio.qfarm.util.paretoFrontOf
+import org.jetbrains.bio.qfarm.util.mergeFronts
 
 fun topRange(
     attributes: List<Int>,
     parentFront: ISeq<Phenotype<AttributeGene, Vec<DoubleArray>>>?,
     phase: EvolutionPhase,
+    /** Epoch of each rule of [parentFront] (online epochs); null when the parent ran one epoch. */
+    parentEpochs: IntArray? = null,
     env: EvolutionEnvironment = GLOBAL_ENV,
     popSize: Int = hp.popSizeFull,
     generationCount: Int = hp.maxGenFull,
@@ -57,6 +59,7 @@ fun topRange(
 
     val front: ISeq<Phenotype<AttributeGene, Vec<DoubleArray>>> = run.front
     EvolutionTotals.add(run.stats)
+    run.stats.epochs?.let { org.jetbrains.bio.qfarm.evolution.coverage.EpochTotals.add(it) }
 
     println("$PURPLE [🏁 Pareto front (all) has ${front.size()} solutions] $RESET")
 
@@ -82,7 +85,8 @@ fun topRange(
             if (parentFront == null || parentFront.isEmpty) {
                 front
             } else {
-                ISeq.of(paretoFrontOf(parentFront.append(front)))
+                // rules of online epochs 2+ (parent's and child's) are kept: see mergeFronts
+                mergeFronts(parentFront, parentEpochs, front, run.stats.ruleEpochs)
             }
         }
     }
@@ -96,12 +100,15 @@ fun cheapTopRange(
     attributes: List<Int>,
     env: EvolutionEnvironment = GLOBAL_ENV,
     parentFront: ISeq<Phenotype<AttributeGene, Vec<DoubleArray>>>? =
-        EvolutionContext.frontStack.lastOrNull()?.front
+        EvolutionContext.frontStack.lastOrNull()?.front,
+    parentEpochs: IntArray? =
+        EvolutionContext.frontStack.lastOrNull()?.evolution?.ruleEpochs
 ): ScoredFront {
 
     return topRange(
         attributes = attributes,
         parentFront = parentFront,
+        parentEpochs = parentEpochs,
         phase = EvolutionPhase.CHEAP,
         env = env,
         popSize = hp.popSizeCheap,
@@ -114,12 +121,15 @@ fun fullTopRange(
     attributes: List<Int>,
     env: EvolutionEnvironment = GLOBAL_ENV,
     parentFront: ISeq<Phenotype<AttributeGene, Vec<DoubleArray>>>? =
-        EvolutionContext.frontStack.lastOrNull()?.front
+        EvolutionContext.frontStack.lastOrNull()?.front,
+    parentEpochs: IntArray? =
+        EvolutionContext.frontStack.lastOrNull()?.evolution?.ruleEpochs
 ): ScoredFront {
 
     return topRange(
         attributes = attributes,
         parentFront = parentFront,
+        parentEpochs = parentEpochs,
         phase = EvolutionPhase.FULL,
         env = env,
         popSize = hp.popSizeFull,
