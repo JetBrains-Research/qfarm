@@ -18,7 +18,9 @@ fun loadRulesJson(path: String): LoadedRulesFile {
     val file = File(path)
     require(file.exists()) { "Rules file not found: $path" }
 
-    val json = Json { ignoreUnknownKeys = true }
+    // older logs: settings that no longer exist are ignored, removed option values fall back to the class default
+    // (the behaviour of earlier versions)
+    val json = Json { ignoreUnknownKeys = true; coerceInputValues = true }
 
     var metadata: RunMetadata? = null
     val rules = mutableListOf<RuleTreeRow>()

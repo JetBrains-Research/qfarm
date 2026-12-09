@@ -22,9 +22,6 @@ data class OutputManager(
 
     val rulesTreeValidatedTxt = File(runDir, "validation_summary.txt")
 
-    val rangeTimingsCsv = File(runDir, "range_timings.csv")
-
-    val stopCalibrationJsonl = File(runDir, "stop_calibration.jsonl")
 
     fun init() {
         require(baseDir.exists() || baseDir.mkdirs()) {

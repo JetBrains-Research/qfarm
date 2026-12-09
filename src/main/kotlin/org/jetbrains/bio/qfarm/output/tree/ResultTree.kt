@@ -75,13 +75,9 @@ fun toDOTFromTrie(
     }
 
     sb.appendLine("digraph G {")
-    if (EpochColors.active) {
-        // title plus the colour legend of the bars
-        val legend = EpochColors.legendHex().joinToString("&#160;&#160;&#160;&#160;") { (t, c) -> "<FONT COLOR=\"$c\">&#9608;&#9608;</FONT>&#160;${htmlEsc(t)}" }
-        sb.appendLine("""  label=<${htmlEsc(title)}<BR/><FONT POINT-SIZE="12">Bar colours: online epoch of the rules covering each bin; a bin covered by several epochs blends their colours by share</FONT><BR/><FONT POINT-SIZE="12">$legend</FONT>>; labelloc="t"; fontsize=18;""")
-    } else {
-        sb.appendLine("""  label="${esc(title)}"; labelloc="t"; fontsize=18;""")
-    }
+    // title plus the colour legend of the bars
+    val legend = EpochColors.legendHex().joinToString("&#160;&#160;&#160;&#160;") { (t, c) -> "<FONT COLOR=\"$c\">&#9608;&#9608;</FONT>&#160;${htmlEsc(t)}" }
+    sb.appendLine("""  label=<${htmlEsc(title)}<BR/><FONT POINT-SIZE="12">Bar colours: online epoch of the rules covering each bin; a bin covered by several epochs blends their colours by share</FONT><BR/><FONT POINT-SIZE="12">$legend</FONT>>; labelloc="t"; fontsize=18;""")
     sb.appendLine("""  rankdir=LR; splines=true; overlap=false;""")
 
     sb.appendLine(
@@ -122,12 +118,11 @@ private fun svgUnescape(s: String) =
     s.replace("&#45;", "-").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'").replace("&amp;", "&")
 
 /**
- * Colours the coverage bars of the tree SVG written by dot from [toDOTFromTrie] by online epoch (EPOCHS runs only;
- * the file is left as it is otherwise). Each bar stays one text element and gets inline coloured tspans, so the
+ * Colours the coverage bars of the tree SVG written by dot from [toDOTFromTrie] by online epoch. Each bar stays one text element and gets inline coloured tspans, so the
  * layout dot computed does not change.
  */
 fun colorTreeSvg(svg: java.io.File, root: RuleTreeNode = RULE_TREE_ROOT) {
-    if (!EpochColors.active || !svg.exists()) return
+    if (!svg.exists()) return
     val ids = preorderIds(root)
     val title = Regex("""<title>(n\d+)</title>""")
     val text = Regex("""^(\s*<text[^>]*>)(.*)(</text>\s*)$""")

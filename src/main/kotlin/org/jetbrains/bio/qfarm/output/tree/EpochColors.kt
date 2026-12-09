@@ -1,11 +1,10 @@
 package org.jetbrains.bio.qfarm.output.tree
 
-import org.jetbrains.bio.qfarm.params.MultimodalityMode
 import org.jetbrains.bio.qfarm.params.multimodalityParams
 import kotlin.math.roundToInt
 
 /**
- * Colours of the coverage bars by online epoch (multimodality EPOCHS only; other runs keep plain bars).
+ * Colours of the coverage bars by online epoch.
  *
  * Each bin of a bar takes the colour of the epoch whose rules cover it; a bin covered by the rules of
  * several epochs takes the mix of their colours, weighted by each epoch's share of the bin's coverage
@@ -24,9 +23,6 @@ object EpochColors {
     )
     private val NAMES = listOf("blue", "red", "green", "orange", "violet", "teal")
     private const val RESET = "\u001B[0m"
-
-    /** Bars are coloured only when online epochs are on. */
-    val active: Boolean get() = multimodalityParams.mode == MultimodalityMode.EPOCHS
 
     private fun rgbOf(epoch: Int) = RGB[(epoch - 1).mod(RGB.size)]
 

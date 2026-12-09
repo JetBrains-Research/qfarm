@@ -1,34 +1,20 @@
 package org.jetbrains.bio.qfarm.evolution.coverage
 
-import org.jetbrains.bio.qfarm.params.MultimodalityMode
 
-/** One epoch of a full evolution. Epoch 1 is the evolution as it ran before epochs existed. */
+/** One epoch of an evolution. Epoch 1 is the evolution as it ran before epochs existed. */
 data class EpochRecord(
     val epoch: Int,
-    /** Generations run in this epoch. */
-    val generations: Long,
-    /** Generation (absolute) on which the stop rule ended the epoch; null if it ran to the cap. */
-    val stopGeneration: Long?,
-    /** Rules on the epoch's own (weighted) Pareto front. */
-    val frontRules: Int,
-    /** Of those, rules whose raw Wilson lower bound beats the base rate (all of them in epoch 1). */
-    val acceptedRules: Int,
     /** False when the epoch was dropped (AUC gain below the threshold). */
-    val kept: Boolean,
-    /** AUC gain of the accepted rules from this epoch (best-lower-bound scores); null for epoch 1. */
-    val aucGain: Double?
+    val kept: Boolean
 )
 
 /** A coverage test run after [afterEpoch]; it decided whether epoch afterEpoch + 1 ran. */
 data class CoverageTestRecord(val afterEpoch: Int, val result: CoverageResult)
 
-/** Everything the online epochs did in one full evolution (reported per node in tree.jsonl). */
+/** What the online epochs did in one evolution (counted in the tree.jsonl summary). */
 data class EpochsSummary(
-    val mode: MultimodalityMode,
     val epochs: List<EpochRecord>,
     val tests: List<CoverageTestRecord>,
-    /** AUC of the final rule set with rows scored by the best Wilson lower bound of the covering rules. */
-    val aucBestLowerBound: Double,
     val maxEpochs: Int
 ) {
     val epochsRun: Int get() = epochs.size
@@ -42,7 +28,7 @@ data class EpochsSummary(
 /** Epoch counts summed over the full evolutions of the run (cheap ones in [CheapEpochTotals]). */
 object EpochTotals : EpochCounter()
 
-/** Epoch counts of the cheap evolutions (--multimodality-cheap epochs). */
+/** Epoch counts of the cheap evolutions. */
 object CheapEpochTotals : EpochCounter()
 
 open class EpochCounter {

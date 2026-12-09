@@ -2,10 +2,8 @@ package org.jetbrains.bio.qfarm.evolution
 
 import org.jetbrains.bio.qfarm.evaluation.CountingKdTreeOracle
 import org.jetbrains.bio.qfarm.evolution.selection.fittedScoresOfRowSets
-import org.jetbrains.bio.qfarm.params.MultimodalityMode
 import org.jetbrains.bio.qfarm.params.MultimodalityParams
 import org.jetbrains.bio.qfarm.params.StopCriterionParams
-import org.jetbrains.bio.qfarm.params.StopMode
 import org.jetbrains.bio.qfarm.statistics.delong.AUC
 import org.jetbrains.bio.qfarm.util.DatasetWithHeader
 import org.jetbrains.bio.qfarm.util.computeBoundsFromSorted
@@ -19,7 +17,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** Options of the v2 bundle that are not covered elsewhere: cheap epochs, fitted scores of row sets (random baseline). */
+/** Epochs in cheap evolutions and fitted scores of row sets (random baseline). */
 class V2OptionsTest {
 
     private val env: EvolutionEnvironment = run {
@@ -37,16 +35,17 @@ class V2OptionsTest {
         val oracle = CountingKdTreeOracle.fromDataset(env.datasetWithHeader, listOf(0), env.bounds, env.discreteInfo, leafSize = 32)
         return oracle.use {
             runEvolution(fixedAttributes = listOf(0), popSize = 150, generationCount = 150, parentFront = null, env = env,
-                oracle = it, evolutionSeed = 11, phase = EvolutionPhase.CHEAP, stop = StopCriterionParams(mode = StopMode.STOP),
+                oracle = it, evolutionSeed = 11, phase = EvolutionPhase.CHEAP, stop = StopCriterionParams(),
                 multimodality = mm)
         }
     }
 
     @Test
-    fun `cheap evolutions run epochs only when asked, at most cheapMaxEpochs`() {
-        assertNull(cheap(MultimodalityParams(mode = MultimodalityMode.EPOCHS)).stats.epochs, "no epochs in cheap evolutions by default")
-        val s = assertNotNull(cheap(MultimodalityParams(mode = MultimodalityMode.EPOCHS, cheap = true, cheapMaxEpochs = 2)).stats.epochs)
+    fun `cheap evolutions run epochs, at most cheapMaxEpochs`() {
+        val s = assertNotNull(cheap(MultimodalityParams(maxEpochs = 4, cheapMaxEpochs = 2)).stats.epochs)
         assertTrue(s.epochsRun in 1..2, "capped at 2: ${s.epochsRun}")
+        val one = assertNotNull(cheap(MultimodalityParams(cheapMaxEpochs = 1)).stats.epochs)
+        assertEquals(1, one.epochsRun)
     }
 
     @Test

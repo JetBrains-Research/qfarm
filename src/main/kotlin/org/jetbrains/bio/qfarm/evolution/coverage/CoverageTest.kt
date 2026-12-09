@@ -130,14 +130,8 @@ class PercentileGrid private constructor(
         fun bins(rows: Int, d: Int, rowsPerCell: Int, minBins: Int, maxBins: Int): Int =
             floor((rows.toDouble() / rowsPerCell).pow(1.0 / d)).toInt().coerceIn(minBins, maxBins)
 
-        /** Grid over arbitrary per-row columns (e.g. an attribute and a prediction), equal-count bins by mid-rank. */
-        fun fromColumns(columns: List<DoubleArray>, k: Int): PercentileGrid {
-            val rows = columns.first().size
-            return PercentileGrid(columns.size, k, binsOf(columns, columns.map { it.sortedArray() }, k), rows)
-        }
-
         /** Mid-rank percentile of [v] in the ascending [col] (equal values share it). */
-        fun percentileOf(col: DoubleArray, v: Double): Double {
+        private fun percentileOf(col: DoubleArray, v: Double): Double {
             val n = col.size
             val loIdx = lowerIndex(col, v)
             val hiIdx = upperIndex(col, v) - 1
@@ -174,78 +168,9 @@ data class CoverageResult(
     val pValue: Double,
     val observed: Double,
     val nullMax: Double,
-    val unexplainedPositives: Int,
-    val regions: Int,
     val box: List<Pair<Double, Double>>?,
-    val skipped: String? = null,
-    /** Cells of the largest flagged region (to rebuild the seed box from its rows). */
-    val regionCells: IntArray? = null,
-    /** The space the test ran in: "grid", "coarse grid" or "projected" (new attribute x parent prediction). */
-    val space: String = "grid",
-    /** Bins per dimension of that space. */
-    val bins: Int = 0
+    val skipped: String? = null
 )
-
-private class Regions(val count: Int, val largestPositives: Double, val largestCells: IntArray)
-
-/** Elevated cells and their connected regions; [flagged] are the positives of interest among [active] rows. */
-private fun regions(grid: PercentileGrid, active: BooleanArray, flagged: IntArray, z: Double): Regions {
-    val nCells = grid.cells
-    val n = DoubleArray(nCells); val kpos = DoubleArray(nCells)
-    var totalActive = 0.0; var totalFlagged = 0.0
-    for (r in active.indices) if (active[r]) {
-        val c = grid.cellOfRow[r]
-        n[c] += 1.0; totalActive += 1.0
-        if (flagged[r] == 1) { kpos[c] += 1.0; totalFlagged += 1.0 }
-    }
-    if (totalFlagged == 0.0) return Regions(0, 0.0, IntArray(0))
-    val ref = totalFlagged / totalActive
-    val d = grid.d; val k = grid.k
-    val offsets = neighbourOffsets(d, includeSelf = true)
-    val elevated = BooleanArray(nCells)
-    val coords = IntArray(d)
-    for (c in 0 until nCells) {
-        val base = grid.coordinates(c)
-        var ns = 0.0; var ks = 0.0
-        for (off in offsets) {
-            var ok = true
-            for (j in 0 until d) { coords[j] = base[j] + off[j]; if (coords[j] !in 0 until k) { ok = false; break } }
-            if (!ok) continue
-            val cc = grid.cell(coords)
-            ns += n[cc]; ks += kpos[cc]
-        }
-        elevated[c] = ns > 0 && wilsonLower(ks, ns, z) > ref
-    }
-    val neighbours = neighbourOffsets(d, includeSelf = false)
-    val label = IntArray(nCells)
-    var count = 0
-    var bestPos = 0.0
-    var bestCells = IntArray(0)
-    val queue = IntArray(nCells)
-    for (start in 0 until nCells) {
-        if (!elevated[start] || label[start] != 0) continue
-        count++
-        var head = 0; var tail = 0
-        queue[tail++] = start; label[start] = count
-        var pos = 0.0
-        val members = ArrayList<Int>()
-        while (head < tail) {
-            val c = queue[head++]
-            members += c
-            pos += kpos[c]
-            val cc0 = grid.coordinates(c)
-            for (off in neighbours) {
-                var ok = true
-                for (j in 0 until d) { coords[j] = cc0[j] + off[j]; if (coords[j] !in 0 until k) { ok = false; break } }
-                if (!ok) continue
-                val nb = grid.cell(coords)
-                if (elevated[nb] && label[nb] == 0) { label[nb] = count; queue[tail++] = nb }
-            }
-        }
-        if (pos > bestPos) { bestPos = pos; bestCells = members.toIntArray() }
-    }
-    return Regions(count, bestPos, bestCells)
-}
 
 private fun neighbourOffsets(d: Int, includeSelf: Boolean): List<IntArray> {
     val out = ArrayList<IntArray>()
@@ -257,67 +182,6 @@ private fun neighbourOffsets(d: Int, includeSelf: Boolean): List<IntArray> {
         out += off
     }
     return out
-}
-
-/**
- * Coverage test: does the part of the data that the accepted rules do not explain still contain an
- * elevated region? Rows with explained-ness of at least [threshold] (covered by a rule that is strong
- * relative to the best one, positives and negatives alike) leave the data; on the remaining rows the
- * statistic is the number of positives in the largest elevated region (reference: the positive rate
- * of the remaining rows); "go" when it is larger than in each of [shuffles] shuffles of the labels
- * among the remaining rows (a 1 / (shuffles + 1) test).
- *
- * Removing only the explained positives would keep the negatives of the explained area, lower the
- * reference rate, and make any leftover area with background positives look elevated.
- */
-fun coverageTest(
-    grid: PercentileGrid,
-    labels: IntArray,
-    explained: DoubleArray,
-    threshold: Double,
-    z: Double,
-    shuffles: Int,
-    random: RandomGenerator
-): CoverageResult {
-    val rows = labels.size
-    val active = BooleanArray(rows)
-    val flagged = IntArray(rows)
-    var unexplained = 0
-    for (r in 0 until rows) {
-        active[r] = explained[r] < threshold
-        if (active[r] && labels[r] == 1) { flagged[r] = 1; unexplained++ }
-    }
-    if (unexplained < 5) {
-        return CoverageResult(false, 1.0, 0.0, 0.0, unexplained, 0, null, skipped = "fewer than 5 unexplained positives")
-    }
-    val obs = regions(grid, active, flagged, z)
-    val activeIdx = (0 until rows).filter { active[it] }.toIntArray()
-    val values = IntArray(activeIdx.size) { flagged[activeIdx[it]] }
-    val shuffled = IntArray(rows)
-    var nullMax = 0.0
-    var atLeast = 0
-    repeat(shuffles) {
-        for (i in values.size - 1 downTo 1) {
-            val j = random.nextInt(i + 1)
-            val t = values[i]; values[i] = values[j]; values[j] = t
-        }
-        java.util.Arrays.fill(shuffled, 0)
-        for (i in activeIdx.indices) shuffled[activeIdx[i]] = values[i]
-        val s = regions(grid, active, shuffled, z).largestPositives
-        if (s > nullMax) nullMax = s
-        if (s >= obs.largestPositives) atLeast++
-    }
-    val go = obs.count > 0 && obs.largestPositives > nullMax
-    val box = if (!go) null else {
-        val lo = IntArray(grid.d) { grid.k }; val hi = IntArray(grid.d) { -1 }
-        for (c in obs.largestCells) {
-            val co = grid.coordinates(c)
-            for (j in 0 until grid.d) { lo[j] = min(lo[j], co[j]); hi[j] = max(hi[j], co[j]) }
-        }
-        (0 until grid.d).map { j -> lo[j].toDouble() / grid.k to (hi[j] + 1).toDouble() / grid.k }
-    }
-    return CoverageResult(go, (1.0 + atLeast) / (1.0 + shuffles), obs.largestPositives, nullMax, unexplained, obs.count, box,
-        regionCells = obs.largestCells)
 }
 
 /**
@@ -348,8 +212,8 @@ fun frontPredictions(rules: List<AcceptedRule>, rows: Int, base: Double): Double
  * cells; statistic = excess positives (K - E) in the largest region; "go" when it is larger than in each
  * of [draws] label sets drawn from the predictions themselves (the rule set explains the data).
  *
- * Unlike [coverageTest] it needs no explained-ness threshold, and a graded edge already predicted by a
- * wide rule is not flagged.
+ * A graded edge already predicted by a wide rule is not flagged (unlike a test on the rows the rules do not
+ * explain, which was tried and dropped).
  */
 fun frontFitTest(
     grid: PercentileGrid,
@@ -358,9 +222,7 @@ fun frontFitTest(
     base: Double,
     z: Double,
     draws: Int,
-    random: RandomGenerator,
-    /** Sum each cell with its neighbours (3^d window); off for coarse grids, where a window would span whole attributes. */
-    smooth: Boolean = true
+    random: RandomGenerator
 ): CoverageResult {
     val rows = labels.size
     val nCells = grid.cells
@@ -374,8 +236,8 @@ fun frontFitTest(
     val withSelf = neighbourOffsets(d, includeSelf = true)
     val neighbours = neighbourOffsets(d, includeSelf = false)
     val coords = IntArray(d)
+    // each cell is summed with its neighbours (3^d window)
     fun smooth(a: DoubleArray): DoubleArray {
-        if (!smooth) return a
         val out = DoubleArray(nCells)
         for (c in 0 until nCells) {
             val base0 = grid.coordinates(c)
@@ -426,10 +288,7 @@ fun frontFitTest(
         return Triple(best, count, bestCells)
     }
 
-    val obsStart = System.nanoTime()
     val (obs, regionsCount, cells) = largestExcess(labels)
-    org.jetbrains.bio.qfarm.util.Timings.add("COVERAGE.observed", System.nanoTime() - obsStart)
-    val nullStart = System.nanoTime()
     var nullMax = 0.0
     var atLeast = 0
     val y = IntArray(rows)
@@ -448,7 +307,5 @@ fun frontFitTest(
         }
         (0 until d).map { j -> lo[j].toDouble() / k to (hi[j] + 1).toDouble() / k }
     }
-    val unexplained = (0 until rows).count { labels[it] == 1 && predicted[it] <= base }
-    org.jetbrains.bio.qfarm.util.Timings.add("COVERAGE.null_draws", System.nanoTime() - nullStart)
-    return CoverageResult(go, (1.0 + atLeast) / (1.0 + draws), obs, nullMax, unexplained, regionsCount, box, regionCells = cells)
+    return CoverageResult(go, (1.0 + atLeast) / (1.0 + draws), obs, nullMax, box)
 }

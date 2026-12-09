@@ -8,7 +8,6 @@ import org.jetbrains.bio.qfarm.output.tree.RULE_TREE_ROOT
 import org.jetbrains.bio.qfarm.output.tree.RuleTreeNode
 import org.jetbrains.bio.qfarm.statistics.delong.DeLongResult
 import org.jetbrains.bio.qfarm.util.combinedParetoFrontWithEpochs
-import org.jetbrains.bio.qfarm.output.tree.EpochColors
 import org.jetbrains.bio.qfarm.output.tree.epochSharesFromFront
 import org.jetbrains.bio.qfarm.util.readLHS
 import org.jetbrains.bio.qfarm.visualization.RenderedFrontPlots
@@ -180,8 +179,8 @@ fun recordStep(
     // label from the parent ∪ child Pareto front, computed directly (no plot written and parsed back)
     val (labelFront, labelEpochs) = combinedParetoFrontWithEpochs(parentFront, scoredFront)
     additionNode.label = NodeLabeler.buildLabel(additionNode, labelFront)
-    // bar colours by epoch: only with online epochs, the label text itself stays as before
-    additionNode.labelEpochs = if (EpochColors.active) epochSharesFromFront(labelFront, labelEpochs) else null
+    // bar colours by epoch; the label text itself stays plain (validate reads it)
+    additionNode.labelEpochs = epochSharesFromFront(labelFront, labelEpochs)
 
     RULE_JSON_WRITER.append(
         prefix = prefix,

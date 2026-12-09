@@ -47,7 +47,7 @@ data class RunMetadata(
     val stopCriterion: StopCriterionParams? = null,
     /** Online-epoch settings of the run; null in logs written before they existed. */
     val multimodality: org.jetbrains.bio.qfarm.params.MultimodalityParams? = null,
-    /** Final rule list settings (--final-front, --roc-score); null in logs written before they existed. */
+    /** Row-score settings (--roc-score, --fit-ridge, --level1-score, --cheap-score); null in logs written before they existed. */
     val finalFront: org.jetbrains.bio.qfarm.params.FinalFrontParams? = null,
     /** Duplicate settings (--dedupe); null in logs written before they existed. */
     val dedupe: org.jetbrains.bio.qfarm.params.DedupeParams? = null,

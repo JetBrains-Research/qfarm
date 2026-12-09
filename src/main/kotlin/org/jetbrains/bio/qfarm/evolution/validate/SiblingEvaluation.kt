@@ -95,10 +95,6 @@ private fun evaluateOne(
             parentFront =
                 parent.frontForEvolution,
             parentEpochs =
-                parent.scored?.seedEpochs,
-            parentReported =
-                parent.scored?.front,
-            parentReportedEpochs =
                 parent.scored?.evolution?.ruleEpochs
         )
 

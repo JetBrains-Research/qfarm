@@ -5,7 +5,6 @@ import io.jenetics.ext.moea.Vec
 import io.jenetics.util.ISeq
 import io.jenetics.util.RandomRegistry
 import org.jetbrains.bio.qfarm.core.AttributeGene
-import org.jetbrains.bio.qfarm.params.StopMode
 import org.jetbrains.bio.qfarm.util.DatasetWithHeader
 import org.jetbrains.bio.qfarm.util.DiscreteColumnInfo
 
@@ -28,50 +27,27 @@ data class EvolutionStats(
     val generations: Long,
     /** Wall-clock duration of the evolution. Evolutions run in parallel, so they compete for CPU. */
     val seconds: Double,
-    /** Sum of Jenetics' per-generation evolve durations: engine work only, without stop-criterion logging. */
+    /** Sum of Jenetics' per-generation evolve durations: engine work only. */
     val evolveSeconds: Double,
-    val stopMode: StopMode,
-    /** First generation on which the stop criterion fired; null when it never did or mode is OFF. */
+    /** First generation of epoch 1 on which the stop criterion fired; null when it never did. */
     val stopGeneration: Long?,
-    /**
-     * Pareto front at [stopGeneration]: the rules an early stop reports. In STOP mode it is the
-     * evolution's final front; in LOG_ONLY the evolution went on to maxGenerations.
-     */
-    val stopFront: ISeq<Phenotype<AttributeGene, Vec<DoubleArray>>>? = null,
-    /** Online epochs of a FULL evolution (null when multimodality mode is OFF or for CHEAP evolutions). */
+    /** Online epochs of the evolution (null for fronts not produced by runEvolution). */
     val epochs: org.jetbrains.bio.qfarm.evolution.coverage.EpochsSummary? = null,
-    /** Epoch that found each rule of the evolution's front, in front order (null without epochs). */
+    /** Epoch that found each rule of the evolution's front, in front order. */
     val ruleEpochs: IntArray? = null,
-    /** --dedupe-when generation: duplicates replaced in the population over the whole evolution. */
-    val dedupeReplaced: Long = 0,
-    /** Time spent finding and replacing them (included in [seconds] and [evolveSeconds]). */
-    val dedupeSeconds: Double = 0.0,
-    /** --dedupe: rules removed from the final front as duplicates. */
+    /** --dedupe rows: rules removed from the final front as duplicates. */
     val dedupeFinalRemoved: Int = 0
 )
 
 data class ScoredFront(
-    /** Reported rules: all rules of the evolution, or the --final-front selection of them. */
+    /** The node's rules: all rules of the evolution (after --dedupe); they also seed the children's evolutions. */
     val front: ISeq<Phenotype<AttributeGene, Vec<DoubleArray>>>,
     val scores: DoubleArray,
-    /**
-     * The evolution that produced [front]; null for fronts not produced by one evolution. With a --final-front
-     * selection its ruleEpochs belong to the reported rules.
-     */
+    /** The evolution that produced [front] (its ruleEpochs belong to [front]); null for fronts not produced by one evolution. */
     val evolution: EvolutionStats? = null,
-    /** All rules of the evolution when [front] is a selection of them (null: [front] is all of them). */
-    val allRules: ISeq<Phenotype<AttributeGene, Vec<DoubleArray>>>? = null,
-    /** Epoch of each rule of [allRules]. */
-    val allRuleEpochs: IntArray? = null,
-    /** How the reported rules were selected (null without --final-front / --roc-score). */
+    /** Fitted weights of [front] and the fit status (--roc-score fitted or gain; null with count). */
     val selection: org.jetbrains.bio.qfarm.evolution.selection.FinalSelection? = null,
-) {
-    /** Rules that seed the children's evolutions: always all rules of the evolution. */
-    val seedFront: ISeq<Phenotype<AttributeGene, Vec<DoubleArray>>> get() = allRules ?: front
-
-    /** Epoch of each rule of [seedFront]. */
-    val seedEpochs: IntArray? get() = if (allRules != null) allRuleEpochs else evolution?.ruleEpochs
-}
+)
 
 object EvolutionContext {
     val frontStack = ArrayDeque<ScoredFront>()

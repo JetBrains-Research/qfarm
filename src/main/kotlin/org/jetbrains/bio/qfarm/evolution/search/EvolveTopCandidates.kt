@@ -77,10 +77,8 @@ fun evaluateAllAdditions(
 
                 val candidateFront = fullTopRange(
                         attributes = prefix + attr,
-                        parentFront = effectiveParent?.seedFront,
-                        parentEpochs = effectiveParent?.seedEpochs,
-                        parentReported = capturedParentFront,
-                        parentReportedEpochs = effectiveParent?.evolution?.ruleEpochs
+                        parentFront = capturedParentFront,
+                        parentEpochs = effectiveParent?.evolution?.ruleEpochs
                     )
 
                 if (isLevel1) {
@@ -89,7 +87,6 @@ fun evaluateAllAdditions(
                     val level1Scores = if (org.jetbrains.bio.qfarm.params.finalFrontParams.level1Count)
                         org.jetbrains.bio.qfarm.evaluation.fronts.computeFrontScores(candidateFront.front)
                     else candidateFront.scores
-                    val l1Start = System.nanoTime()
                     val auc = AUC.compute(
                         labels,
                         level1Scores
@@ -105,7 +102,6 @@ fun evaluateAllAdditions(
                         nTests = nTests
                     )
 
-                    org.jetbrains.bio.qfarm.util.Timings.add("FULL.level1_test", System.nanoTime() - l1Start)
                     CandidateAddition(
                         attr = attr,
                         front = candidateFront,
@@ -123,16 +119,16 @@ fun evaluateAllAdditions(
                         "Non-level-1 candidate requires a parent front."
                     }
 
-                    val delong = org.jetbrains.bio.qfarm.util.Timings.time("FULL.delong") { DeLong.compare(
+                    val delong = DeLong.compare(
                         labels,
                         effectiveParent.scores,
                         candidateFront.scores
-                    ) }
+                    )
 
-                    val improvement = org.jetbrains.bio.qfarm.util.Timings.time("FULL.front_distance") { frontDistance(
+                    val improvement = frontDistance(
                         effectiveParent.front,
                         candidateFront.front
-                    ) }
+                    )
 
                     CandidateAddition(
                         attr = attr,

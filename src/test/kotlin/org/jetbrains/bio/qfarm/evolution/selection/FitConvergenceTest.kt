@@ -29,13 +29,13 @@ class FitConvergenceTest {
         val sets = (19..83).map { rows(it, 85) } + listOf(rows(18, 83), rows(85, 85))
         val support = IntArray(sets.size) { sets[it].cardinality() }
         val positives = IntArray(sets.size) { j -> (0 until n).count { sets[j][it] && labels[it] == 1 } }
-        RuleRows(sets, support, positives, IntArray(sets.size) { 1 })
+        RuleRows(sets, support, positives)
     }
 
     @Test
     fun `the fit converges and ranks the oldest group at the top`() {
         val all = IntArray(rr.size) { it }
-        val fit = fitWeights(rr, all, labels, nonNegative = true, ridge = 1e-3)
+        val fit = fitWeights(rr, all, labels, ridge = 1e-3)
         assertTrue(fit.converged, "converged (kkt ${fit.kkt})")
         assertTrue(fit.weights.all { it >= 0.0 })
         val s = DoubleArray(n); val c = DoubleArray(n)
@@ -52,7 +52,7 @@ class FitConvergenceTest {
     @Test
     fun `the safety check falls back to count when a fit ranks worse`() {
         // a deliberately bad start cannot reach checkedFit's result, but checkedFit must never rank worse than count by more than the gap
-        val fit = checkedFit(rr, IntArray(rr.size) { it }, labels, nonNegative = true, FinalFrontParams(fitRidge = 1e-3))
+        val fit = checkedFit(rr, IntArray(rr.size) { it }, labels, FinalFrontParams(fitRidge = 1e-3))
         val s = DoubleArray(n); val c = DoubleArray(n)
         for (k in 0 until rr.size) { var i = rr.rows[k].nextSetBit(0); while (i >= 0) { s[i] += fit.weights[k]; c[i] += 1.0; i = rr.rows[k].nextSetBit(i + 1) } }
         assertTrue(AUC.compute(labels, s) >= AUC.compute(labels, c) - 0.005)

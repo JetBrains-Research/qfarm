@@ -129,22 +129,4 @@ class StopLimitTest {
         assertEquals(0.02, p.limitFor(100), 1e-12)
         assertEquals(0.02, p.limitFor(1000), 1e-12)
     }
-
-    @Test
-    fun `STOP is the default mode`() {
-        assertEquals(org.jetbrains.bio.qfarm.params.StopMode.STOP, StopCriterionParams().mode)
-    }
-}
-
-class FrontSummaryTest {
-
-    @Test
-    fun `hypervolume and point count of the non-dominated staircase`() {
-        val pts = listOf(100.0 to 0.2, 50.0 to 0.5, 10.0 to 0.9, 50.0 to 0.4, 5.0 to 0.9, 50.0 to 0.5)
-            .map { doubleArrayOf(it.first, it.second) }
-        val summary = frontSummary(pts, rows = 100)
-        // 1.0 * 0.2 + 0.5 * 0.3 + 0.1 * 0.4
-        assertEquals(0.39, summary.hypervolume, 1e-9)
-        assertEquals(3, summary.points)
-    }
 }

@@ -25,7 +25,7 @@ import java.io.File
 import java.security.MessageDigest
 import java.time.Instant
 
-const val TREE_JSON_SCHEMA_VERSION = 7
+const val TREE_JSON_SCHEMA_VERSION = 10
 
 /** Node key: same stem as the front_plots/<key>_pf.html files. */
 private fun nodeKey(path: List<Int>): String = attrsToFileName(path)
@@ -80,19 +80,14 @@ fun writeTreeJsonl(root: RuleTreeNode, file: File, startedAt: Instant, runtimeSe
                     "weights refitted on the combined rules)")
             put(
                 "dedupe",
-                "metadata.dedupe (--dedupe; key null = as before): node.evolution.dedupe_final_removed = rules removed from the " +
-                        "full evolution's final front as duplicates (the earliest epoch, fewest conditions, best Wilson lower bound " +
-                        "is kept); dedupe_replaced = duplicates replaced in the population over all generations " +
-                        "(--dedupe-when generation), dedupe_seconds = the time that took (part of seconds)."
+                "metadata.dedupe (--dedupe; ROWS = rules selecting the same rows are reduced to one, OFF = all kept): " +
+                        "node.evolution.dedupe_final_removed = rules removed from the full evolution's final front as " +
+                        "duplicates (the earliest epoch, fewest conditions, best Wilson lower bound is kept)."
             )
             put(
                 "final_front",
-                "node.final_front (FULL evolutions with metadata.final_front.mode other than ALL or score other than COUNT; " +
-                        "null otherwise): node.rules are the reported rules (they drive ROC, DeLong, MERGE, front distance, " +
-                        "labels and plots); node.rules_not_selected are the other rules of the evolution with a reason; " +
-                        "children were seeded with both. k = target number of rules; quotas = THIN rules per epoch; " +
-                        "lambda = LASSO penalty of the selection; duplicates = rules with the same covered rows as a " +
-                        "simpler rule. node.rules[].weight: logistic weight of the rule (LASSO modes or score FITTED). " +
+                "node.final_front (FULL evolutions with metadata.final_front.score other than COUNT; null otherwise): score, " +
+                        "intercept of the fit. node.rules[].weight: non-negative logistic weight of the rule (score FITTED). " +
                         "fit_converged / fit_kkt: whether the weight fit reached the optimum (largest projected-gradient " +
                         "component); fit_fallback: the fitted score ranked the training rows worse than the count score of the " +
                         "same rules by more than fitFallbackGap, so all weights were set to 1 (the count score)."
@@ -100,47 +95,17 @@ fun writeTreeJsonl(root: RuleTreeNode, file: File, startedAt: Instant, runtimeSe
             put(
                 "evolution",
                 "node.evolution: the FULL evolution that produced the node's front. generations < max_generations " +
-                        "only when the stop criterion ended it (stop_mode STOP); stop_generation is the first generation " +
-                        "the criterion fired (null if never or OFF). seconds: wall-clock time of the evolution (evolutions " +
-                        "run in parallel); evolve_seconds: Jenetics engine time only, without stop-criterion logging. " +
+                        "only when the stop criterion ended it; stop_generation is the generation of epoch 1 on which the " +
+                        "criterion fired (null if never). seconds: wall-clock time of the evolution (evolutions run in " +
+                        "parallel); evolve_seconds: Jenetics engine time only. " +
                         "summary.evolutions: the same summed per phase over all evolutions of the run, retained or not."
             )
             put(
-                "rules_at_stop",
-                "node.rules_at_stop: LOG_ONLY only, the Pareto front at evolution.stop_generation, i.e. the rules an " +
-                        "early stop would report, same format as node.rules (node.rules is then the front after " +
-                        "max_generations). null in STOP (node.rules already is the front at the stop), in OFF, and when " +
-                        "the criterion never fired."
-            )
-            put(
-                "multimodality",
-                "node.multimodality (FULL evolutions with metadata.multimodality.mode LOG_ONLY or EPOCHS, null with OFF): " +
-                        "epochs[] = one entry per epoch run (epoch 1 = the evolution as before; kept = false when its rules " +
-                        "raised auc_best_lower_bound by less than minAucGain and were dropped); coverage_tests[] = the test " +
-                        "after epoch after_epoch (go: the unexplained positives still form a significant region; box: that " +
-                        "region in percentiles per attribute; p_value = (1 + shuffles at least as large) / (1 + shuffles)). " +
-                        "auc_best_lower_bound: AUC of the node's rules with rows scored by the best Wilson lower bound of the " +
-                        "covering rules. node.rules[].epoch: the epoch that found the rule; node.rules is the union of the " +
-                        "kept epochs (rules of epochs 2+ are not dominated-filtered against epoch 1 under raw counts; with MERGE " +
-                        "and in node labels the parent's and the child's epoch-1 rules are Pareto-merged and the epoch 2+ rules " +
-                        "of both are added as they are)."
-            )
-            put(
-                "cheap_candidates",
-                "node.cheap_candidates: the cheap evolutions run when the node was expanded (its candidate children), best " +
-                        "cheap AUC first: attribute, cheap_auc (rows scored by metadata.final_front.score when cheapScore is " +
-                        "true, else by the count of covering rules), epochs (more than 1 only with metadata.multimodality.cheap), " +
-                        "selected (became a child candidate for the full evolution). summary.root_cheap_candidates: the same " +
-                        "for the root. summary.epochs_cheap: epoch counts of all cheap evolutions, like summary.epochs for the full ones."
-            )
-            put(
-                "timings",
-                "summary.timings: seconds and calls per part of the run, summed over calls and threads (evolutions run in " +
-                        "parallel, so sums can exceed totalRuntimeSeconds). STAGE.* = wall clock of the run stages; CHEAP.* and " +
-                        "FULL.* = parts of the evolutions of that phase (epoch1.engine, epochs.*, dedupe.*, " +
-                        "final_front_selection_fit, scores, oracle_build, stop_monitor, delong, ...); FIT.* = parts of the " +
-                        "weight fit; COVERAGE.* = the coverage test; BASELINE.total = the level-1 random baseline; OUTPUT.* = " +
-                        "writing the result files."
+                "epochs",
+                "node.rules[].epoch: the online epoch that found the rule; node.rules is the union of the kept epochs (rules " +
+                        "of epochs 2+ are not dominated-filtered against epoch 1 under raw counts; with MERGE and in node labels " +
+                        "the parent's and the child's epoch-1 rules are Pareto-merged and the epoch 2+ rules of both are added " +
+                        "as they are). summary.epochs / summary.epochs_cheap: epoch counts of the full and of the cheap evolutions."
             )
             put(
                 "stop_criterion",
@@ -183,13 +148,6 @@ fun writeTreeJsonl(root: RuleTreeNode, file: File, startedAt: Instant, runtimeSe
             put("epochs_cheap", buildJsonObject {
                 for ((k, v) in org.jetbrains.bio.qfarm.evolution.coverage.CheapEpochTotals.snapshot()) put(k, v)
             })
-            put("root_cheap_candidates", cheapJson(emptyList()))
-            // time per part of the run (summed over calls and threads), see util/Timings
-            put("timings", buildJsonObject {
-                for ((k, v) in org.jetbrains.bio.qfarm.util.Timings.snapshot()) put(k, buildJsonObject {
-                    put("seconds", num(v.first)); put("calls", v.second)
-                })
-            })
             put("finishedAt", Instant.now().toString())
         })
     }
@@ -230,37 +188,19 @@ private fun nodeJson(
     put("random_auc_p_adjusted", num(meta["randomAucAdjustedP"] as? Double))
     put("delta_area", num(meta["deltaArea"] as? Double))
     put("total_area", num(meta["totalArea"] as? Double))
-    val stopFront = step.scoredFront.evolution?.stopFront
     val ruleEpochs = step.scoredFront.evolution?.ruleEpochs?.takeIf { it.size == front.size() }
 
     put("n_rules", front.size())
-    put("n_rules_at_stop", stopFront?.size())
     put("evolution", step.scoredFront.evolution?.let(::evolutionJson) ?: JsonNull)
-    put("multimodality", step.scoredFront.evolution?.epochs?.let { epochsJson(it, path) } ?: JsonNull)
-    put("cheap_candidates", cheapJson(path))
     val sel = step.scoredFront.selection
     put("rules", rulesJson(front, ruleEpochs, sel?.weights?.takeIf { it.size == front.size() }))
-    put("rules_at_stop", stopFront?.let { rulesJson(it) } ?: JsonNull)
     put("final_front", sel?.let { s -> buildJsonObject {
-        put("mode", s.mode.name)
         put("score", org.jetbrains.bio.qfarm.params.finalFrontParams.score.name)
-        put("k", s.k)
-        put("n_all", s.front.size() + s.dropped.size())
-        put("n_reported", s.front.size())
-        put("duplicates", s.duplicates)
-        put("quotas", s.quotas?.let { q -> JsonArray(q.map(::JsonPrimitive)) } ?: JsonNull)
-        put("lambda", num(s.lambda))
-        put("protected", s.protectedCount)
         put("intercept", num(s.intercept))
-        put("seconds", num(s.seconds))
         put("fit_converged", s.fitConverged?.let { JsonPrimitive(it) } ?: JsonNull)
         put("fit_kkt", num(s.fitKkt))
         put("fit_fallback", s.fitFallback)
     } } ?: JsonNull)
-    put("rules_not_selected", sel?.let { s ->
-        val arr = rulesJson(s.dropped, s.droppedEpochs)
-        JsonArray(arr.mapIndexed { i, r -> JsonObject(r.jsonObject + ("reason" to JsonPrimitive(s.droppedReasons[i]))) })
-    } ?: JsonNull)
 }
 
 /** The rules of a Pareto front, with their confusion counts on the dataset. */
@@ -303,53 +243,6 @@ private fun rulesJson(
     }
 }
 
-private fun epochsJson(s: org.jetbrains.bio.qfarm.evolution.coverage.EpochsSummary, path: List<Int>): JsonObject = buildJsonObject {
-    put("mode", s.mode.name)
-    put("epochs_run", s.epochsRun)
-    put("epochs_kept", s.epochsKept)
-    put("cap_hit", s.capHit)
-    put("auc_best_lower_bound", num(s.aucBestLowerBound))
-    put("epochs", buildJsonArray {
-        for (e in s.epochs) add(buildJsonObject {
-            put("epoch", e.epoch)
-            put("generations", e.generations)
-            put("stop_generation", e.stopGeneration)
-            put("front_rules", e.frontRules)
-            put("accepted_rules", e.acceptedRules)
-            put("kept", e.kept)
-            put("auc_gain", num(e.aucGain))
-        })
-    })
-    put("coverage_tests", buildJsonArray {
-        for (t in s.tests) add(buildJsonObject {
-            val r = t.result
-            put("after_epoch", t.afterEpoch)
-            put("go", r.go)
-            put("p_value", num(r.pValue))
-            put("observed", num(r.observed))
-            put("null_max", num(r.nullMax))
-            put("unexplained_positives", r.unexplainedPositives)
-            put("regions", r.regions)
-            put("skipped", r.skipped)
-            put("space", r.space)
-            put("bins", r.bins)
-            put("box", r.box?.let { box ->
-                buildJsonObject {
-                    for ((j, b) in box.withIndex()) if (j < path.size) put(columnNames[path[j]], JsonArray(listOf(num(b.first), num(b.second))))
-                }
-            } ?: JsonNull)
-        })
-    })
-}
-
-/** Cheap candidates evaluated when the node of [path] was expanded (its possible children), best cheap AUC first. */
-private fun cheapJson(path: List<Int>): JsonElement =
-    org.jetbrains.bio.qfarm.evolution.search.CheapLog.of(path)?.let { list ->
-        JsonArray(list.map { (cand, selected) -> buildJsonObject {
-            put("attribute", columnNames[cand.attr]); put("cheap_auc", num(cand.auc)); put("epochs", cand.epochs); put("selected", selected)
-        } })
-    } ?: JsonNull
-
 private fun evolutionJson(e: EvolutionStats): JsonObject = buildJsonObject {
     put("phase", e.phase.name)
     put("population_size", e.populationSize)
@@ -357,10 +250,7 @@ private fun evolutionJson(e: EvolutionStats): JsonObject = buildJsonObject {
     put("generations", e.generations)
     put("seconds", num(e.seconds))
     put("evolve_seconds", num(e.evolveSeconds))
-    put("stop_mode", e.stopMode.name)
     put("stop_generation", e.stopGeneration)
-    put("dedupe_replaced", e.dedupeReplaced)
-    put("dedupe_seconds", num(e.dedupeSeconds))
     put("dedupe_final_removed", e.dedupeFinalRemoved)
 }
 
