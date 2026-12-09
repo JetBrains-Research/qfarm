@@ -68,6 +68,12 @@ enum class EpochSplit {
     GAIN
 }
 
+/**
+ * Which rules a full evolution's node reports and how rows are scored from them (ROC/AUC, DeLong, level-1 baseline).
+ *
+ * Class defaults = the settings of earlier versions (`search --profile legacy`); validate uses them for logs
+ * written before a setting existed. The search CLI defaults to `--profile v2` (see SearchCommand).
+ */
 @Serializable
 data class FinalFrontParams(
     val mode: FinalFrontMode = FinalFrontMode.ALL,

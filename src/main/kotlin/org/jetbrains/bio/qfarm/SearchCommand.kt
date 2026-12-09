@@ -84,16 +84,16 @@ class SearchCommand : CliktCommand(name = "search") {
             --evo-full-gen 500 \
             --prob-mutation 0.75 \
             --std-mutation 0.02 \
-            --max-width 0.8 \
-            --roc-comp cp \
             --rand-auc-cols 1000 \
             --stop-window 40 \
             --stop-std-limit 0.02 \
             --stop-std-per-pop 7
 
-        Multimodality (--multimodality epochs, --max-epochs 4): after each
-        epoch of a full evolution a coverage test decides whether another
-        epoch runs on the positives the rules do not explain yet.
+        Defaults (--profile v2): online epochs in full and cheap evolutions
+        (after each epoch a coverage test decides whether another epoch runs
+        on the positives the rules do not explain yet), rows scored by fitted
+        rule weights, copies of a rule removed, child-only comparison, max
+        width 1.0. --profile legacy restores the settings of earlier versions.
 
         Stop criterion: each evolution (cheap and full) ends once the
         standard deviation of d over the last --stop-window generations is
@@ -203,7 +203,7 @@ class SearchCommand : CliktCommand(name = "search") {
         metavar = "VALUE",
         help = """
             Maximum normalized percentile-width allowed for continuous attribute
-            intervals. Default: ${hp.maxWidth}.
+            intervals. Default: 1.0 (--profile legacy: ${hp.maxWidth}).
         """.trimIndent()
     ).double()
 
@@ -339,11 +339,11 @@ class SearchCommand : CliktCommand(name = "search") {
         metavar = "MODE",
         help = """
             What the full evolution does about regions its first front leaves
-            uncovered. off: one epoch (default). log: one epoch, then the
-            coverage test runs once and its decision is written to tree.jsonl
-            (analysis only). epochs: after each epoch the coverage test decides
-            whether the unexplained positives still form a region; if so the
-            same population continues on re-weighted positives, seeded inside
+            uncovered. off: one epoch (--profile legacy). log: one epoch, then
+            the coverage test runs once and its decision is written to tree.jsonl
+            (analysis only). epochs (default): after each epoch the coverage test
+            decides whether the unexplained positives still form a region; if so
+            the same population continues on re-weighted positives, seeded inside
             that region (at most --max-epochs epochs).
         """.trimIndent()
     ).choice("off", "log", "epochs")
@@ -375,9 +375,9 @@ class SearchCommand : CliktCommand(name = "search") {
         "--multimodality-cheap",
         metavar = "MODE",
         help = """
-            off: cheap evolutions run one epoch (default). epochs: they also
-            run online epochs (with --multimodality epochs), at most
-            --max-epochs-cheap, so attributes with several regions rank better.
+            epochs (default): cheap evolutions also run online epochs (with
+            --multimodality epochs), at most --max-epochs-cheap, so attributes
+            with several regions rank better. off: one epoch (--profile legacy).
         """.trimIndent()
     ).choice("off", "epochs")
 
@@ -390,8 +390,8 @@ class SearchCommand : CliktCommand(name = "search") {
         "--cheap-score",
         metavar = "SCORE",
         help = """
-            How cheap candidates are ranked. count: number of covering rules
-            (default). same: the --roc-score of the full evolutions.
+            How cheap candidates are ranked. same (default): the --roc-score of
+            the full evolutions. count: number of covering rules (--profile legacy).
         """.trimIndent()
     ).choice("count", "same")
 
@@ -399,9 +399,9 @@ class SearchCommand : CliktCommand(name = "search") {
         "--level1-score",
         metavar = "SCORE",
         help = """
-            Score of the level-1 random-AUC test. same: --roc-score (default).
-            count: number of covering rules (with a count baseline), which has
-            more power for weak single attributes.
+            Score of the level-1 random-AUC test. count (default): number of
+            covering rules (with a count baseline), which has more power for
+            weak single attributes. same: --roc-score (--profile legacy).
         """.trimIndent()
     ).choice("count", "same")
 
@@ -414,13 +414,16 @@ class SearchCommand : CliktCommand(name = "search") {
         "--profile",
         metavar = "NAME",
         help = """
-            Sets several options at once; options given explicitly win. v2:
-            --multimodality epochs --multimodality-cheap epochs --cheap-score
-            same --final-front all --roc-score fitted --dedupe rows --roc-comp c
-            --level1-score count.
-            Default: none.
+            Sets several options at once; options given explicitly win.
+            v2 (default): --multimodality epochs --multimodality-cheap epochs
+            --cheap-score same --final-front all --roc-score fitted --dedupe rows
+            --roc-comp c --level1-score count --max-width 1.0.
+            legacy: the settings of earlier versions: --multimodality off
+            --multimodality-cheap off --cheap-score count --final-front all
+            --roc-score count, no duplicate removal, --roc-comp cp --level1-score
+            same --max-width 0.8.
         """.trimIndent()
-    ).choice("v2")
+    ).choice("v2", "legacy")
 
     private val maxEpochsOpt by option(
         "--max-epochs",
@@ -490,9 +493,9 @@ class SearchCommand : CliktCommand(name = "search") {
         "--dedupe",
         metavar = "KIND",
         help = """
-            Which rules count as duplicates in full evolutions (default: as
-            before: none removed with --final-front all, same covered rows with
-            thin/lasso). off: keep all (also inside thin/lasso). bounds: same
+            Which rules count as duplicates in full evolutions. Default: rows
+            (--profile legacy: none removed with --final-front all, same covered
+            rows with thin/lasso). off: keep all (also inside thin/lasso). bounds: same
             attributes and bounds in values. percentiles: same bounds in
             percentiles. rounded: percentile bounds equal after rounding to
             --dedupe-round. rows: same covered rows. metrics: same support and
@@ -556,8 +559,9 @@ class SearchCommand : CliktCommand(name = "search") {
         metavar = "SCORE",
         help = """
             How rows are scored from the reported rules for ROC, AUC and DeLong.
-            count: number of covering rules (default). gain: confidence of the
-            most specific covering rule. fitted: logistic weights of the rules.
+            fitted (default): logistic weights of the rules. count: number of
+            covering rules (--profile legacy). gain: confidence of the most
+            specific covering rule.
         """.trimIndent()
     ).choice("count", "gain", "fitted")
 
@@ -601,7 +605,7 @@ class SearchCommand : CliktCommand(name = "search") {
         metavar = "MODE",
         help = """
             ROC comparison mode: c = child only, cp = child plus parent,
-            m = merged Pareto front. Default: ${rocModeCode(hp.rocComparison)}.
+            m = merged Pareto front. Default: c (--profile legacy: ${rocModeCode(hp.rocComparison)}).
         """.trimIndent()
     )
 
@@ -667,6 +671,9 @@ class SearchCommand : CliktCommand(name = "search") {
                 ?.filter { it.isNotEmpty() }
 
         // ===== UPDATE GLOBAL CONFIG =====
+        // --profile v2 is the default; legacy keeps the settings of earlier versions (the defaults of the params classes,
+        // which validate also uses for logs written before these settings existed)
+        val v2 = (profileOpt ?: "v2") == "v2"
         hp = hp.copy(
             minSupport = minSupportOpt ?: hp.minSupport,
             maxSupport = maxSupportOpt ?: hp.maxSupport,
@@ -686,9 +693,9 @@ class SearchCommand : CliktCommand(name = "search") {
 
             alphaThreshold =
                 alphaThresholdOpt ?: hp.alphaThreshold,
-            maxWidth = maxWidthOpt ?: hp.maxWidth,
+            maxWidth = maxWidthOpt ?: (if (v2) 1.0 else hp.maxWidth),
             rocComparison =
-                parseRocComparisonMode(rocComparisonOpt ?: (if (profileOpt == "v2") "c" else null))
+                parseRocComparisonMode(rocComparisonOpt ?: (if (v2) "c" else null))
                     ?: hp.rocComparison,
             randomAucBaselineColumns =
                 randomAucBaselineColumnsOpt
@@ -715,7 +722,6 @@ class SearchCommand : CliktCommand(name = "search") {
                 else stopStdPerPopOpt ?: stopParams.limitPerIndividual
         )
 
-        val v2 = profileOpt == "v2"
         if (v2 && hp.maxWidth < 1.0) {
             println("[profile v2] --max-width ${hp.maxWidth} < 1: with --roc-comp c every child rule must cut the new attribute, " +
                     "so children can rank below their parent for reasons unrelated to it (use --max-width 1.0)")

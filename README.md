@@ -328,8 +328,14 @@ MIN,6.0
 
 ## Optional Hyperparameters
 
-All hyperparameters can be overridden through CLI flags.  
-Any parameter not provided falls back to the defaults in `HyperParameters` (stop criterion: `StopCriterionParams`).
+All hyperparameters can be overridden through CLI flags. Defaults are set by a profile:
+
+`--profile` (default: `v2`)  
+`v2`: the settings chosen in the multimodality study (December 2026): online epochs in full and cheap evolutions, rows scored by fitted rule weights, copies of a rule removed, child-only comparison, max width 1.0. In option form: `--multimodality epochs --multimodality-cheap epochs --cheap-score same --final-front all --roc-score fitted --dedupe rows --roc-comp c --level1-score count --max-width 1.0`.  
+`legacy`: the settings of earlier versions: `--multimodality off --multimodality-cheap off --cheap-score count --final-front all --roc-score count --roc-comp cp --level1-score same --max-width 0.8`, no duplicate removal. Use it to reproduce older runs.  
+Options given explicitly always win over the profile. With `v2`, an explicit `--max-width` below 1 prints a warning: with `--roc-comp c` every child rule must cut the new attribute.
+
+Any other parameter not provided falls back to the defaults in `HyperParameters` (stop criterion: `StopCriterionParams`). The defaults of the parameter classes are the `legacy` settings; `validate` uses them for logs written before a setting existed.
 
 ### Output
 
@@ -362,7 +368,7 @@ Minimum number of records that must satisfy the rule.
 `--max-support` (default: 1000000)  
 Maximum number of records a rule can cover. 
 
-`--max-width` (default: 0.8)  
+`--max-width` (default: 1.0; `--profile legacy`: 0.8)  
 Maximum normalized width allowed for continuous attribute intervals.
 
 `--max-depth` (default: 2)  
@@ -416,13 +422,19 @@ Population-scaled part of the limit.
 `--stop-std-fixed` (no default)  
 Use one fixed limit for every population instead of the formula, e.g. `--stop-std-fixed 0.03`. Cannot be combined with `--stop-std-limit` or `--stop-std-per-pop`.
 
+`--stop-mode` (default: `stop`)  
+`stop`: evolutions end when the criterion fires. `log` (analysis): every evolution runs to the generation cap; the criterion is evaluated and per-generation convergence data (hypervolume, front points) is written to `stop_calibration.jsonl`, and `tree.jsonl` gets the front at the stop (`rules_at_stop`). `off`: no criterion.
+
+`--log-duplicates` (flag, off)  
+With `--stop-mode log`: also count duplicate rules in the population every generation (`stop_calibration.jsonl`). Costly on large data.
+
 The settings used are written to `log.jsonl` (metadata line) and `tree.jsonl` (`stop_criterion`).
 
 ---
 
-### Multimodality (online epochs of the full evolution)
+### Multimodality (online epochs)
 
-One NSGA-II front of nested boxes often covers only one region of positives: the positives at the other end of a U-shaped attribute, or a second blob. With `--multimodality epochs`, a coverage test runs after each epoch of a node's full evolution (cheap evolutions are never affected). If the test finds positives that the rules do not explain yet, another epoch runs:
+One NSGA-II front of nested boxes often covers only one region of positives: the positives at the other end of a U-shaped attribute, or a second blob. With `--multimodality epochs` (the default), a coverage test runs after each epoch of a node's full evolution, and with `--multimodality-cheap epochs` (also the default) after each epoch of the cheap evolutions that rank the candidate attributes. If the test finds positives that the rules do not explain yet, another epoch runs:
 
 1. The coverage test asks whether a significant region of positives is left. See `--coverage-test`.
 2. If one is left, the positives are re-weighted by `(1 - explained)^2`, where `explained` is how well the best accepted rule covering the row explains it (Wilson lower bound of its confidence, relative to the best rule).
@@ -432,8 +444,8 @@ One NSGA-II front of nested boxes often covers only one region of positives: the
 
 Nodes with more than 3 attributes are not tested and run one epoch.
 
-`--multimodality` (default: `off`)  
-`off`: one epoch, as before.  
+`--multimodality` (default: `epochs`; `--profile legacy`: `off`)  
+`off`: one epoch, as in earlier versions.  
 `log`: one epoch; the coverage test then runs once and its decision is written to `tree.jsonl`. The rules are those of `off`.  
 `epochs`: online epochs, as described above.
 
@@ -444,27 +456,29 @@ Nodes with more than 3 attributes are not tested and run one epoch.
 `--max-epochs` (default: 4)  
 Cap on the number of epochs per full evolution.
 
-`--multimodality-cheap` (default: `off`), `--max-epochs-cheap` (default: 2)  
-`epochs`: cheap evolutions also run online epochs (needs `--multimodality epochs`), so attributes whose positives sit in several regions rank better among the cheap candidates. The cheap candidates of every expanded node (cheap AUC, epochs, selected or not) are written to `tree.jsonl` (`node.cheap_candidates`, `summary.root_cheap_candidates`, `summary.epochs_cheap`).
+`--multimodality-cheap` (default: `epochs`; `--profile legacy`: `off`), `--max-epochs-cheap` (default: 2)  
+`epochs`: cheap evolutions also run online epochs (needs `--multimodality epochs`), at most `--max-epochs-cheap`, so attributes whose positives sit in several regions rank better among the cheap candidates. On wide real data where the test often fires this can double the time of the cheap phase; `off` gives the old speed (the cheap epochs fired on 1% of ABF cheap evolutions and on 70% of NHANES ones). The cheap candidates of every expanded node (cheap AUC, epochs, selected or not) are written to `tree.jsonl` (`node.cheap_candidates`, `summary.root_cheap_candidates`, `summary.epochs_cheap`).
 
 `--high-dim-test` (default: `skip`)  
 How the coverage test treats nodes with 3 or more attributes. `skip`: normal grid up to 3 attributes, no test above. `coarse`: a coarser grid (40 rows per cell, at least 3 bins per attribute, cells read without neighbours) at any depth. `projected`: a 2-D grid at any depth, the new attribute by the parent's prediction; the seed box comes from the rows of the flagged region. Nodes with 1 or 2 attributes always use the normal grid. `tree.jsonl` records the space of every test (`coverage_tests[].space`, `bins`).
 
 The settings used are written to `log.jsonl` (metadata line, restored by `validate`) and `tree.jsonl` (`multimodality`).
 
-**Epochs in the outputs** (only with `--multimodality epochs`; other runs write the same files as before):
-- **Coverage bars** (`final_rules_summary.txt`, `final_rules_table.csv`, `full_tree.svg`): one bar per attribute, as before. Each bin is coloured by the epoch whose rules cover it: epoch 1 blue, 2 red, 3 green, 4 orange. A bin covered by rules of several epochs blends their colours by share, so half epoch 1 and half epoch 2 is purple. The text files use ANSI colour codes; read them with `cat` or `less -R`. `final_rules_summary.txt` and `full_tree.svg` start with a colour legend. The labels in `log.jsonl` stay plain, because `validate` reads them.
+**Epochs in the outputs** (with `--multimodality epochs`; runs with `off` or `log` write the files as earlier versions did):
+- **Coverage bars** (`final_rules_summary.txt`, `final_rules_table.csv`, `full_tree.svg`): one bar per attribute, as before. Each bin is coloured by the epoch whose rules cover it: epoch 1 blue, 2 red, 3 green, 4 orange. A bin covered by rules of several epochs blends their colours by share, so half epoch 1 and half epoch 2 is purple. The text files use 256-colour ANSI codes; read them with `cat` or `less -R` (an editor shows the raw codes unless an ANSI plugin with 256-colour support is installed). `final_rules_summary.txt` and `full_tree.svg` start with a colour legend. The labels in `log.jsonl` stay plain, because `validate` reads them.
 - **Front plots** (`front_plots/*_pf.html`): marker shape by epoch (circle 1, triangle 2, square 3, diamond 4), and `epoch` in the tooltip.
 - **Rules**: `representative_rules_table.tsv` gets an `epoch` column; `tree.jsonl` already has `node.rules[].epoch`.
 
 ---
 
-### Final rule list per node (experimental, off by default)
+### Final rule list per node and row scores
 
-By default a node reports every rule of its full evolution, and rows are scored by the number of covering rules. These options change which rules a node reports and how rows are scored. The reported rules drive the ROC/AUC, DeLong, MERGE, front distance, labels, front plots, representative rules and `tree.jsonl`. Children are still seeded with all rules, and cheap evolutions are not affected.
+A node reports every rule of its full evolution (after removing copies, see `--dedupe`), and each row gets a score from the rules covering it. The score drives the ROC/AUC, DeLong, MERGE, front distance and the level-1 test. By default (`--roc-score fitted`) every rule gets a non-negative weight from a logistic regression on the rule indicators, and a row's score is the sum of the weights of the rules covering it. The old score, the number of covering rules (`count`), rewarded nodes for having more or duplicated rules, so children that add a useless attribute passed the parent comparison.
+
+The rule-selection modes `thin`, `lasso` and `lasso-signed` were studied and set aside; they are still available for comparison. With them, the reported rules also drive the labels, front plots, representative rules and `tree.jsonl`, and children are still seeded with all rules.
 
 `--final-front` (default: `all`)  
-`all`: every rule, as before.  
+`all`: every rule.  
 `thin`: rules with the same covered rows are reduced to the simplest one. Then, per epoch, the K rules of the epoch's Pareto front that cover the largest (support, confidence) area are kept (exact hypervolume subset selection; reference point = support 0, base rate).  
 `lasso`: after the same deduplication, L1-penalised logistic regression (5% ridge) on the rule indicators, with non-negative weights. The penalty decreases until K rules have a weight. The 2 most confident rules of each epoch are always kept. Weights come from an unpenalised refit. It can stop below K when no further rule gets a positive weight.  
 `lasso-signed`: the same with weights of any sign and no protected rules (plain RuleFit selection), for reference.
@@ -478,37 +492,31 @@ How `thin` splits K between epochs. `size`: in proportion to each epoch's Pareto
 `--final-protect` (default: 0)  
 With `thin`: the rules with the best Wilson lower bound (z = 1.645) of each epoch that are always kept; the hypervolume chooses the rest of the epoch's share.
 
-`--roc-score` (default: `count`)  
-`count`: number of covering rules, as before. `gain`: confidence of the most specific covering rule (the base rate if none), i.e. the coverage test's prediction. `fitted`: sum of the logistic weights of the covering rules (refitted on the combined rules under MERGE). The level-1 random-AUC baseline uses the same score (`fitted` is approximated by `gain` there).
-
-`--cheap-score` (default: `count`)  
-How cheap candidates are ranked: `count` (number of covering rules, as before) or `same` (the `--roc-score` of the full evolutions, on all rules of the cheap front).
+`--roc-score` (default: `fitted`; `--profile legacy`: `count`)  
+`fitted`: sum of the non-negative logistic weights of the covering rules (refitted on the combined rules under MERGE and child + parent). The fit starts with coordinate descent and finishes with projected Newton steps until the optimality conditions hold (largest projected gradient below 1e-9); `tree.jsonl` records `fit_converged` and `fit_kkt` per node. If the fitted score ever ranks the training rows worse than the count score by more than 0.005 AUC, the node falls back to the count score (`fit_fallback`). `count`: number of covering rules. `gain`: confidence of the most specific covering rule (the base rate if none), i.e. the coverage test's prediction.
 
 `--fit-ridge` (default: 0.001)  
-Ridge of the non-negative logistic fit behind `--roc-score fitted`. With `fitted`, the level-1 random-AUC baseline refits the weights on every shuffle's windows, so both carry the same in-sample optimism.
+Ridge of the logistic fit behind `--roc-score fitted`.
 
-`--level1-score` (default: `same`)  
-Score of the level-1 random-AUC test: `same` (the `--roc-score`) or `count` (number of covering rules, with a count baseline). The count statistic has a tighter null distribution, so weak single attributes keep their power; on noisy data the fitted score loses them.
+`--level1-score` (default: `count`; `--profile legacy`: `same`)  
+Score of the level-1 random-AUC test: `count` (number of covering rules, with a count baseline) or `same` (the `--roc-score`; with `fitted`, the baseline refits the weights on every shuffle's windows, so both carry the same in-sample optimism). The count statistic has a tighter null distribution, so weak single attributes keep their power; with the fitted score they were lost on noisy data.
 
-`--profile v2` (default: none)  
-Sets the options decided in the multimodality studies at once (explicit options win): `--multimodality epochs --multimodality-cheap epochs --cheap-score same --final-front all --roc-score fitted --dedupe rows --roc-comp c --level1-score count`. Use it with `--max-width 1.0`: with CHILD every child rule must constrain the new attribute.
+`--cheap-score` (default: `same`; `--profile legacy`: `count`)  
+How cheap candidates are ranked: `same` (the `--roc-score` of the full evolutions, on all rules of the cheap front) or `count` (number of covering rules).
 
-`tree.jsonl` (schema 7): `node.rules` are the reported rules (with `weight` under `lasso` or `fitted`), `node.rules_not_selected` the others with a reason, and `node.final_front` records K, the epoch quotas, the lasso penalty and the number of duplicates. The settings are written to `log.jsonl` (restored by `validate`) and to `tree.jsonl` (`final_front`).
+`tree.jsonl` (schema 7): `node.rules` are the reported rules (with `weight` under `fitted` or `lasso`), `node.rules_not_selected` the others with a reason, and `node.final_front` records the score, K, the epoch quotas, the lasso penalty, the number of duplicates, the fit status (`fit_converged`, `fit_kkt`, `fit_fallback`) and the time. The settings are written to `log.jsonl` (restored by `validate`) and to `tree.jsonl` (`final_front`).
 
-Example: `--multimodality epochs --final-front thin --roc-score gain`
+Example (rule selection for comparison): `--final-front thin --roc-score gain`
 
 ---
 
-### Duplicate rules (experimental, off by default)
+### Duplicate rules
 
-`--dedupe` (default: unset = as before: no cleaning with `--final-front all`, same covered rows inside `thin`/`lasso`)  
-Which rules of a full evolution count as duplicates. `off`: keep all (also inside thin/lasso). `bounds`: same attributes and bounds in values. `percentiles`: same bounds in percentiles. `rounded`: percentile bounds equal after rounding to `--dedupe-round` (default 0.005). `rows`: same covered rows. `metrics`: same support and confidence, whatever the attributes. `near`: covered rows overlapping by Jaccard at least `--dedupe-jaccard` (default 0.98). Among duplicates the rule of the earliest epoch, then with the fewest conditions, then with the best Wilson lower bound is kept.
+`--dedupe` (default: `rows`; `--profile legacy`: unset = no cleaning with `--final-front all`, same covered rows inside `thin`/`lasso`)  
+Which rules of a full evolution count as duplicates; they are removed from the final front once, after the evolution. `rows` (rules that select exactly the same rows) was chosen; the other keys and cleaning every generation were studied and set aside (no gain, 6% to 3 times more time) and are kept for comparison. `off`: keep all (also inside thin/lasso). `bounds`: same attributes and bounds in values. `percentiles`: same bounds in percentiles. `rounded`: percentile bounds equal after rounding to `--dedupe-round` (default 0.005). `rows`: same covered rows. `metrics`: same support and confidence, whatever the attributes. `near`: covered rows overlapping by Jaccard at least `--dedupe-jaccard` (default 0.98). Among duplicates the rule of the earliest epoch, then with the fewest conditions, then with the best Wilson lower bound is kept.
 
 `--dedupe-when` (default: `final`)  
 `final`: only the final front of each full evolution is cleaned. `generation`: at the start of every generation, duplicates in the population are replaced (`--dedupe-replace mutate`: a mutated copy, default; `random`: a new random rule), and the final front is cleaned as well. Cheap evolutions are not affected.
-
-`--stop-mode` (default: `stop`)  
-`log` runs every evolution to the generation cap and writes per-generation convergence data (hypervolume, front points, duplicates in the population) to `stop_calibration.jsonl`; `off` has no criterion.
 
 `tree.jsonl` records the settings (`dedupe`) and per node `evolution.dedupe_final_removed`, `dedupe_replaced`, `dedupe_seconds`.
 
@@ -529,8 +537,8 @@ Standard deviation controlling mutation magnitude.
 `--alpha-threshold` (default: 0.05)  
 Statistical significance threshold.
 
-`--roc-comp` (default: cp)  
-ROC comparison mode.
+`--roc-comp` (default: `c`; `--profile legacy`: `cp`)  
+ROC comparison mode: which rules score the rows of a child when it is compared with its parent. With `c` (child only) the child's rules alone must beat the parent's rules; `m` let noise attributes into the tree in the study.
 
 Allowed values:
 
@@ -555,7 +563,7 @@ Number of random columns used to generate the level-1 empirical AUC baseline.
 
 ## Full Example
 
-Every `search` option, each set to its default value (except the required ones and `--excl-cols`). Use `--rhs-range LO,HI` instead of `--rhs-range-percentile` for an absolute range, and `--stop-std-fixed VALUE` instead of `--stop-std-limit` / `--stop-std-per-pop` for a fixed stop limit.
+Every `search` option, each set to its default value (except the required ones and `--excl-cols`). Use `--rhs-range LO,HI` instead of `--rhs-range-percentile` for an absolute range, and `--stop-std-fixed VALUE` instead of `--stop-std-limit` / `--stop-std-per-pop` for a fixed stop limit. The options after `--final-front` up to `--final-protect` only matter with `--final-front thin` or `lasso`, and `--dedupe-replace`, `--dedupe-jaccard`, `--dedupe-round` only with the matching `--dedupe` settings.
 
 ```bash
 java -jar qfarm.jar search \
@@ -565,9 +573,10 @@ java -jar qfarm.jar search \
   --name friedman-full \
   --seed 42 \
   --excl-cols X9 \
+  --profile v2 \
   --min-support 1 \
   --max-support 1000000 \
-  --max-width 0.8 \
+  --max-width 1.0 \
   --max-depth 2 \
   --max-children 1 \
   --max-first-children 4 \
@@ -578,15 +587,35 @@ java -jar qfarm.jar search \
   --stop-window 40 \
   --stop-std-limit 0.02 \
   --stop-std-per-pop 7 \
-  --multimodality off \
+  --stop-mode stop \
+  --multimodality epochs \
   --coverage-test frontfit \
+  --high-dim-test skip \
   --max-epochs 4 \
+  --multimodality-cheap epochs \
+  --max-epochs-cheap 2 \
+  --cheap-score same \
+  --final-front all \
+  --final-k 40 \
+  --final-k-rule fixed \
+  --final-split size \
+  --final-protect 0 \
+  --roc-score fitted \
+  --fit-ridge 0.001 \
+  --level1-score count \
+  --dedupe rows \
+  --dedupe-when final \
+  --dedupe-replace mutate \
+  --dedupe-jaccard 0.98 \
+  --dedupe-round 0.005 \
   --prob-mutation 0.75 \
   --std-mutation 0.02 \
   --alpha-threshold 0.05 \
-  --roc-comp cp \
+  --roc-comp c \
   --rand-auc-cols 1000
 ```
+
+To reproduce a run of an earlier version, use `--profile legacy` (and the run's other parameters).
 
 ---
 
@@ -697,7 +726,7 @@ Override maximum support during validation/reconstruction.
 `--spearman-threshold` (default: 0.2)  
 Threshold for smoothed Spearman distance validation during reconstruction.
 
-All other hyperparameters and the stop-criterion settings of the original run are restored from the metadata line of `log.jsonl` (logs written before the stop settings were stored use the default stop settings). Results go to `results/validation_<original run name>_<timestamp>/`.
+All other hyperparameters and the stop, multimodality, final-front and duplicate settings of the original run are restored from the metadata line of `log.jsonl`. Logs written before a setting was stored use the `legacy` value of that setting, i.e. the behaviour of the version that wrote them. Results go to `results/validation_<original run name>_<timestamp>/`.
 
 ---
 
@@ -736,6 +765,7 @@ Both `search` and `validate` commands produce a full set of result files inside 
     ├── log.jsonl
     ├── full_tree.dot
     ├── full_tree.svg
+    ├── stop_calibration.jsonl          (only with --stop-mode log)
     └── front_plots/
 
 `check` is console-only and does not create a result directory.
@@ -753,13 +783,16 @@ Both `search` and `validate` commands produce a full set of result files inside 
   - Comparison with previous run (for DIST failures)
 
 - `final_rules_summary.txt`  
-  Summary of discovered fronts (attribute combinations).
+  Summary of discovered fronts (attribute combinations), with a coverage bar per attribute. With online epochs the bars are coloured by epoch (ANSI codes, with a legend at the top; see Multimodality).
 
 - `final_rules_table.csv`  
-  Tabular export of fronts (attribute combinations) and their metrics.
+  Tabular export of fronts (attribute combinations) and their metrics. The `plots` column carries the same coloured bars.
 
 - `representative_rules_table.tsv`  
-  Selected subset of representative rules from final fronts.
+  Selected subset of representative rules from final fronts (with an `epoch` column when online epochs are on).
+
+- `stop_calibration.jsonl`  
+  Only with `--stop-mode log`: per evolution and generation, the stop criterion's statistic and convergence data.
 
 - `log.jsonl`  
   NDJSON log with detailed step-by-step execution (serves as input for validation procedure). The first line holds the hyperparameters and stop-criterion settings.
@@ -768,10 +801,10 @@ Both `search` and `validate` commands produce a full set of result files inside 
   GraphViz representation of the rule tree.
 
 - `full_tree.svg`  
-  Rendered tree visualization (generated automatically if GraphViz is available).
+  Rendered tree visualization (generated automatically if GraphViz is available). With online epochs the bars are coloured by epoch, with a legend under the title.
 
 - `front_plots/`  
-  HTML files with Pareto front visualizations for each rule.
+  HTML files with Pareto front visualizations for each rule (marker shape by epoch with online epochs).
 
 - `tree.jsonl`  
   Machine-readable, full-precision export of the retained rule tree and the rules on
@@ -781,7 +814,8 @@ Both `search` and `validate` commands produce a full set of result files inside 
 
   - `"type": "metadata"` (first line): `schema_version`, `qfarm_commit`, `startedAt`,
     `parameters` (all hyperparameters), `stop_criterion` (stop settings), `multimodality`
-    (multimodality settings), `rhs`
+    (multimodality settings), `final_front` (rule list and score settings), `dedupe`
+    (duplicate settings), `rhs`
     (`attribute`, `lo`, `hi`), `dataset` (`path`, `sha256`, `n_rows`, `columns` in input
     order, `n_pos`, `n_neg`) and `conventions` (a description of every field, written
     into the file itself).
@@ -794,29 +828,40 @@ Both `search` and `validate` commands produce a full set of result files inside 
     `random_auc_p_adjusted`, `delta_area`, `total_area`, `n_rules`, `rules`,
     `evolution` (the node's full evolution: `phase`, `population_size`,
     `max_generations`, `generations`, `seconds`, `evolve_seconds`, `stop_mode`,
-    `stop_generation`), and `n_rules_at_stop` / `rules_at_stop` (stop-criterion
-    analysis mode only, otherwise `null`), and `multimodality` (`null` with
+    `stop_generation`, `dedupe_final_removed`, `dedupe_replaced`, `dedupe_seconds`),
+    `n_rules_at_stop` / `rules_at_stop` (stop-criterion analysis mode only, otherwise
+    `null`), `final_front` (score, K, quotas, lasso penalty, duplicates, fit status,
+    seconds; `null` with `--final-front all --roc-score count`), `rules_not_selected`
+    (rules a selection mode did not report, with a reason), `cheap_candidates` (the cheap
+    evaluations when the node was expanded: `attribute`, `cheap_auc`, `epochs`,
+    `selected`), and `multimodality` (`null` with
     `--multimodality off`): `mode`, `epochs_run`, `epochs_kept`, `cap_hit`,
     `auc_best_lower_bound`, `epochs` (per epoch: `epoch`, `generations`,
     `stop_generation`, `front_rules`, `accepted_rules`, `kept`, `auc_gain`) and
     `coverage_tests` (per test: `after_epoch`, `go`, `p_value`, `observed`, `null_max`,
-    `unexplained_positives`, `regions`, `skipped`, `box` = the region the next epoch is
-    seeded in, per attribute).
+    `unexplained_positives`, `regions`, `skipped`, `space`, `bins`, `box` = the region
+    the next epoch is seeded in, per attribute).
   - `"type": "summary"` (last line): `runName`, `totalRuntimeSeconds`, `evolutions`
     (count, generations and seconds summed per phase, CHEAP and FULL), `epochs`
     (evolutions, with an extra epoch run / kept, cap hits, coverage tests and how
-    many said go), `finishedAt`.
+    many said go), `epochs_cheap` (the same for cheap evolutions),
+    `root_cheap_candidates` (the cheap evaluations of the root's children), `timings`
+    (seconds and calls per part of the run, summed over threads: `STAGE.*`, `CHEAP.*`,
+    `FULL.*`, `FIT.*`, `COVERAGE.*`, `BASELINE.total`, `OUTPUT.*`), `finishedAt`.
   - `rules` (per node, the node's final Pareto front): `rule_id`, `support`,
     `confidence`, `tp`, `fp`, `tn`, `fn`, `objectives` (NSGA-II fitness:
     `[support, confidence]`) and `conditions` (list of `attribute`, `kind`
     (`numeric`/`discrete`), `lo`, `hi`, `p_lo`, `p_hi`; `p_*` are the gene's percentile
     positions in [0, 1], from which `lo`/`hi` are interpolated),
-    and `epoch` (the epoch that found the rule; only with `--multimodality log/epochs`).
+    `epoch` (the epoch that found the rule; only with `--multimodality log/epochs`) and
+    `weight` (the rule's logistic weight; with `--roc-score fitted` or `lasso`).
 
   Conventions: intervals are closed (`lo <= x <= hi`) for rule conditions and the RHS
   label. ROC curves are not stored; they can be rebuilt from the rules. A node's ROC
-  score for a row is the number of rules covering it, with a `1e-6` tolerance on the
-  bounds. Which rules count depends on `parameters.rocComparison`:
+  score for a row depends on `final_front.score`: `FITTED` = sum of the `weight` of the
+  rules covering it, `COUNT` = number of rules covering it, `GAIN` = confidence of the
+  covering rule with the smallest support; a `1e-6` tolerance applies on the bounds.
+  Which rules count depends on `parameters.rocComparison`:
   `CHILD` uses the node's rules, `CHILD_PLUS_PARENT` adds the parent's rules, and
   `MERGE` uses the Pareto front of both (with online epochs, only the epoch-1 rules of
   parent and child are Pareto-merged; the epoch 2+ rules of both are added unfiltered, since
@@ -861,16 +906,18 @@ Run `validate` with:
 Sources are in `src/main/kotlin/org/jetbrains/bio/qfarm/`:
 
     Main.kt, *Command.kt   CLI entry point and the check / search / validate / analyze commands
-    params/                hyperparameters and stop-criterion settings
+    params/                hyperparameters, stop, multimodality, final-front and duplicate settings
     core/                  genes, chromosomes, mutation, support constraint
-    evolution/             NSGA-II runs, rule-tree search (search/), stop criterion (stopping/)
+    evolution/             NSGA-II runs, rule-tree search (search/), stop criterion (stopping/),
+                           online epochs and coverage test (coverage/), rule list and fitted
+                           weights (selection/), duplicate rules (dedupe/)
     evaluation/            k-d tree rule counting, metrics, random-AUC baseline
     statistics/delong/     DeLong test
     compare/               label comparison used by validate (smoothed Spearman, KS)
     output/                result files: fronts, logs, tree, tree.jsonl export
     visualization/         Pareto-front and ROC plots
     analyze/               the analyze command
-    logger/, util/         progress output, dataset loading, helpers
+    logger/, util/         progress output, dataset loading, timers, helpers
 
 ---
 

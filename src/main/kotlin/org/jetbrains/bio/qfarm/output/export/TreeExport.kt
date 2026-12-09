@@ -126,6 +126,23 @@ fun writeTreeJsonl(root: RuleTreeNode, file: File, startedAt: Instant, runtimeSe
                         "of both are added as they are)."
             )
             put(
+                "cheap_candidates",
+                "node.cheap_candidates: the cheap evolutions run when the node was expanded (its candidate children), best " +
+                        "cheap AUC first: attribute, cheap_auc (rows scored by metadata.final_front.score when cheapScore is " +
+                        "true, else by the count of covering rules), epochs (more than 1 only with metadata.multimodality.cheap), " +
+                        "selected (became a child candidate for the full evolution). summary.root_cheap_candidates: the same " +
+                        "for the root. summary.epochs_cheap: epoch counts of all cheap evolutions, like summary.epochs for the full ones."
+            )
+            put(
+                "timings",
+                "summary.timings: seconds and calls per part of the run, summed over calls and threads (evolutions run in " +
+                        "parallel, so sums can exceed totalRuntimeSeconds). STAGE.* = wall clock of the run stages; CHEAP.* and " +
+                        "FULL.* = parts of the evolutions of that phase (epoch1.engine, epochs.*, dedupe.*, " +
+                        "final_front_selection_fit, scores, oracle_build, stop_monitor, delong, ...); FIT.* = parts of the " +
+                        "weight fit; COVERAGE.* = the coverage test; BASELINE.total = the level-1 random baseline; OUTPUT.* = " +
+                        "writing the result files."
+            )
+            put(
                 "stop_criterion",
                 "metadata.stop_criterion: settings of the criterion named in stop_criterion.criterion. crowding-stability " +
                         "(Rudenko and Schoenauer 2004): d(l) = largest finite crowding distance among the distinct " +

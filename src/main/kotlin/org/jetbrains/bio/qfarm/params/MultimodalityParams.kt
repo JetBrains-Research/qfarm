@@ -86,6 +86,9 @@ enum class HighDimTest {
  *     dropped when it raises the AUC of the accepted rules (rows scored by the best lower bound of the
  *     rules covering them) by less than [minAucGain].
  * Nodes with more than [maxDimensions] attributes are not tested (one epoch).
+ *
+ * Class defaults = the settings of earlier versions (`search --profile legacy`); validate uses them for logs
+ * written before a setting existed. The search CLI defaults to `--profile v2` (see SearchCommand).
  */
 @Serializable
 data class MultimodalityParams(

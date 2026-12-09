@@ -2,6 +2,10 @@ package org.jetbrains.bio.qfarm.params
 
 import kotlinx.serialization.Serializable
 
+/**
+ * Run settings. [maxWidth] and [rocComparison]: class defaults = earlier versions (`search --profile legacy`, and what
+ * validate assumes for old logs); the search CLI defaults to `--profile v2`, i.e. max width 1.0 and CHILD.
+ */
 @Serializable
 data class HyperParameters(
     // PARTICULAR EVOLUTIONS

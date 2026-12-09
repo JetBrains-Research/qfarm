@@ -50,6 +50,9 @@ enum class DedupeReplace {
 /**
  * Duplicate rules. [key] null = the behaviour before this option: no cleaning with --final-front all, covered-rows
  * cleaning inside --final-front thin/lasso. Cheap evolutions are never affected.
+ *
+ * Class defaults = the settings of earlier versions (`search --profile legacy`); validate uses them for logs
+ * written before a setting existed. The search CLI defaults to `--profile v2` (see SearchCommand).
  */
 @Serializable
 data class DedupeParams(
