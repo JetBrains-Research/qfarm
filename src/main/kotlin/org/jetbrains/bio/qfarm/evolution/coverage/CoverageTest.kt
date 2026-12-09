@@ -426,7 +426,10 @@ fun frontFitTest(
         return Triple(best, count, bestCells)
     }
 
+    val obsStart = System.nanoTime()
     val (obs, regionsCount, cells) = largestExcess(labels)
+    org.jetbrains.bio.qfarm.util.Timings.add("COVERAGE.observed", System.nanoTime() - obsStart)
+    val nullStart = System.nanoTime()
     var nullMax = 0.0
     var atLeast = 0
     val y = IntArray(rows)
@@ -446,5 +449,6 @@ fun frontFitTest(
         (0 until d).map { j -> lo[j].toDouble() / k to (hi[j] + 1).toDouble() / k }
     }
     val unexplained = (0 until rows).count { labels[it] == 1 && predicted[it] <= base }
+    org.jetbrains.bio.qfarm.util.Timings.add("COVERAGE.null_draws", System.nanoTime() - nullStart)
     return CoverageResult(go, (1.0 + atLeast) / (1.0 + draws), obs, nullMax, unexplained, regionsCount, box, regionCells = cells)
 }

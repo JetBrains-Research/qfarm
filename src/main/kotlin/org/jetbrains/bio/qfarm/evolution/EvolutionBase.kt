@@ -97,7 +97,8 @@ fun runEvolution(
     evolutionSeed: Long,
     phase: EvolutionPhase,
     stop: StopCriterionParams = stopParams,
-    multimodality: MultimodalityParams = multimodalityParams
+    multimodality: MultimodalityParams = multimodalityParams,
+    dedupe: org.jetbrains.bio.qfarm.params.DedupeParams = org.jetbrains.bio.qfarm.params.dedupeParams
 ): EvolutionRun {
 
     return RandomRegistry.with(SplittableRandom(evolutionSeed)) {
@@ -114,6 +115,14 @@ fun runEvolution(
 
         val indexPool = createIndexPool(cfg)
         val genotypeFactory = createGenotypeFactory(cfg, indexPool)
+
+        // --dedupe-when generation (full evolutions only): duplicates of every start population are replaced
+        val deduper = if (phase == EvolutionPhase.FULL && dedupe.perGeneration) {
+            val repairRaw = SupportThresholdConstraint(genotypeFactory = genotypeFactory, oracle = oracle, rawSupportOnly = true)
+            org.jetbrains.bio.qfarm.evolution.dedupe.PopulationDeduper(dedupe, env, genotypeFactory, cfg.fixedAttributes) { ph, gen ->
+                if (repairRaw.test(ph)) ph else Phenotype.of(repairRaw.repair(ph, gen).genotype(), gen)
+            }
+        } else null
 
         // weighted = epochs 2+: fitness = (weighted support, weighted confidence), see CountingKdTreeOracle.setPositiveWeights
         fun buildEngine(weighted: Boolean): Engine<AttributeGene, Vec<DoubleArray>> {
@@ -145,6 +154,7 @@ fun runEvolution(
                 )
                 .survivorsSelector(NSGA2Selector.ofVec())
                 .offspringSelector(NSGA2Selector.ofVec())
+                .let { b -> if (deduper != null) b.interceptor(io.jenetics.engine.EvolutionInterceptor.ofBefore { st -> deduper.clean(st) }) else b }
                 .build()
         }
 
@@ -206,10 +216,11 @@ fun runEvolution(
             var evolveNanos = 0L
             val stopping = monitor != null && stopMode == StopMode.STOP
 
+            val ph = phase.name
             val stoppable = if (stopping) {
                 s.limit(Predicate { result ->
                     evolveNanos += result.durations().evolveDuration().toNanos()
-                    !monitor!!.observe(result)
+                    org.jetbrains.bio.qfarm.util.Timings.time("$ph.stop_monitor") { !monitor!!.observe(result) }
                 })
             } else {
                 s
@@ -220,7 +231,7 @@ fun runEvolution(
                 .peek { result ->
                     if (!stopping) evolveNanos += result.durations().evolveDuration().toNanos()
                     if (monitor != null && stopMode == StopMode.LOG_ONLY) {
-                        monitor.observe(result)
+                        org.jetbrains.bio.qfarm.util.Timings.time("${phase.name}.stop_monitor") { monitor.observe(result) }
                     }
                 }
                 .reduce { _, b -> b }
@@ -231,7 +242,10 @@ fun runEvolution(
             return EpochOutcome(last, monitor, evolveNanos)
         }
 
+        val firstStart = System.nanoTime()
         val first = runStream(stream, seeded = parentFront != null && !parentFront.isEmpty, stopMode = stop.mode)
+        org.jetbrains.bio.qfarm.util.Timings.add("${phase.name}.epoch1.stream_wall", System.nanoTime() - firstStart)
+        org.jetbrains.bio.qfarm.util.Timings.add("${phase.name}.epoch1.engine", first.evolveNanos)
         val monitor = first.monitor
         val last = first.last
         var front = ISeq.of(paretoFrontOf(last.population()))
@@ -246,11 +260,15 @@ fun runEvolution(
         var summary: EpochsSummary? = null
         var ruleEpochs: IntArray? = null
 
-        if (phase == EvolutionPhase.FULL && multimodality.mode != MultimodalityMode.OFF) {
+        val epochsHere = multimodality.mode != MultimodalityMode.OFF &&
+                (phase == EvolutionPhase.FULL || (phase == EvolutionPhase.CHEAP && multimodality.cheap))
+        if (epochsHere) {
             // later epochs end by the stop rule in STOP mode, otherwise at the generation cap
             val laterMode = if (stop.mode == StopMode.STOP) StopMode.STOP else StopMode.OFF
+            val epochsStart = System.nanoTime()
             val out = runEpochs(
-                mm = multimodality,
+                ph = phase.name,
+                mm = if (phase == EvolutionPhase.CHEAP) multimodality.copy(maxEpochs = multimodality.cheapMaxEpochs) else multimodality,
                 env = env,
                 oracle = oracle,
                 cfg = cfg,
@@ -265,6 +283,8 @@ fun runEvolution(
                 buildEngine = { weighted -> buildEngine(weighted) },
                 runStream = { s -> runStream(s, seeded = true, stopMode = laterMode) }
             )
+            org.jetbrains.bio.qfarm.util.Timings.add("${phase.name}.epochs.total_wall", System.nanoTime() - epochsStart)
+            org.jetbrains.bio.qfarm.util.Timings.add("${phase.name}.epochs.later_engine", out.evolveNanos)
             front = out.front
             ruleEpochs = out.ruleEpochs
             summary = out.summary
@@ -273,6 +293,7 @@ fun runEvolution(
         }
 
         val seconds = (System.nanoTime() - startNanos - (monitor?.analysisNanos ?: 0L)) / 1e9
+        if (deduper != null) org.jetbrains.bio.qfarm.util.Timings.add("${phase.name}.dedupe.generation", deduper.nanos)
 
         EvolutionRun(
             front = front,
@@ -287,7 +308,9 @@ fun runEvolution(
                 stopGeneration = monitor?.stopGeneration,
                 stopFront = monitor?.stopFront,
                 epochs = summary,
-                ruleEpochs = ruleEpochs
+                ruleEpochs = ruleEpochs,
+                dedupeReplaced = deduper?.replaced ?: 0L,
+                dedupeSeconds = (deduper?.nanos ?: 0L) / 1e9
             )
         )
     }
@@ -306,6 +329,7 @@ private class EpochsOutcome(
  * RandomRegistry scope, so shuffles and seeds use the evolution's own random generator.
  */
 private fun runEpochs(
+    ph: String,
     mm: MultimodalityParams,
     env: EvolutionEnvironment,
     oracle: CountingKdTreeOracle,
@@ -339,27 +363,30 @@ private fun runEpochs(
     val accepted = ArrayList<AcceptedRule>()
     val phenos = ArrayList<RulePheno>()
     val seen = HashSet<Genotype<AttributeGene>>()
-    for (pt in firstFront) {
-        accepted += acceptedRule(pt, 1)
-        phenos += pt
-        seen += pt.genotype()
+    org.jetbrains.bio.qfarm.util.Timings.time("$ph.epochs.accept_epoch1") {
+        for (pt in firstFront) {
+            accepted += acceptedRule(pt, 1)
+            phenos += pt
+            seen += pt.genotype()
+        }
     }
     val records = ArrayList<EpochRecord>()
     records += EpochRecord(1, firstLast.generation(), firstStopGeneration, firstFront.size(), firstFront.size(), true, null)
     val tests = ArrayList<CoverageTestRecord>()
 
-    val space = testSpace(mm, env, attributes, parentFront, acceptedRule = { acceptedRule(it, 0) }, base = base)
+    val space = org.jetbrains.bio.qfarm.util.Timings.time("$ph.epochs.grid") { testSpace(mm, env, attributes, parentFront, acceptedRule = { acceptedRule(it, 0) }, base = base) }
     val grid = space?.grid
 
     var population = firstLast.population()
     var generation = firstLast.generation()
     var extraEvolveNanos = 0L
-    var aucNow = AUC.compute(labels, bestLowerBoundScores(accepted, rows, z))
+    var aucNow = org.jetbrains.bio.qfarm.util.Timings.time("$ph.epochs.gate_auc") { AUC.compute(labels, bestLowerBoundScores(accepted, rows, z)) }
     var epoch = 1
 
     try {
         while (true) {
-            val explained = explainedness(accepted, rows, base, z)
+            val explained = org.jetbrains.bio.qfarm.util.Timings.time("$ph.epochs.explainedness") { explainedness(accepted, rows, base, z) }
+            val testStart = System.nanoTime()
             val result = if (grid == null || space == null) {
                 CoverageResult(false, 1.0, 0.0, 0.0, 0, 0, null, skipped = "more than ${mm.maxDimensions} attributes")
             } else {
@@ -372,6 +399,7 @@ private fun runEpochs(
                 val box = if (space.name == "projected" && raw.go && raw.regionCells != null) boxFromRows(grid, raw.regionCells, data, attributes, env.sortedColumns) else raw.box
                 raw.copy(box = box, space = space.name, bins = grid.k)
             }
+            if (result.skipped == null) org.jetbrains.bio.qfarm.util.Timings.add("$ph.epochs.coverage_test", System.nanoTime() - testStart)
             tests += CoverageTestRecord(epoch, result)
             println(
                 "$PURPLE [epochs] ${epochLabel(env, attributes)} coverage test after epoch $epoch: " +
@@ -382,6 +410,7 @@ private fun runEpochs(
             if (mm.mode == MultimodalityMode.LOG_ONLY || !result.go || epoch >= mm.maxEpochs) break
 
             epoch++
+            val seedStart = System.nanoTime()
             val weights = DoubleArray(rows) { r -> if (labels[r] == 1) (1.0 - explained[r]).pow(mm.weightPower) else 1.0 }
             oracle.setPositiveWeights(weights)
 
@@ -393,13 +422,15 @@ private fun runEpochs(
                 val worst = genotypes.indices.sortedByDescending { ranks[it] }.take(nSeeds)
                 for (i in worst) genotypes[i] = seedGenotype(result.box, cfg, indexPool, genotypeFactory, random)
             }
-            val outcome = runStream(buildEngine(true).stream(EvolutionInit.of(ISeq.of(genotypes), generation + 1)))
+            org.jetbrains.bio.qfarm.util.Timings.add("$ph.epochs.reweight_seed", System.nanoTime() - seedStart)
+            val outcome = org.jetbrains.bio.qfarm.util.Timings.time("$ph.epochs.later_stream_wall") { runStream(buildEngine(true).stream(EvolutionInit.of(ISeq.of(genotypes), generation + 1))) }
             extraEvolveNanos += outcome.evolveNanos
             val epochGenerations = outcome.last.generation() - generation
             population = outcome.last.population()
             generation = outcome.last.generation()
 
             // the epoch's front under weighted fitness, re-evaluated with raw counts
+            val acceptStart = System.nanoTime()
             val epochFront = paretoFrontOf(outcome.last.population())
             val newRules = ArrayList<AcceptedRule>()
             val newPhenos = ArrayList<RulePheno>()
@@ -411,8 +442,9 @@ private fun runEpochs(
                 newRules += rule
                 newPhenos += Phenotype.of(pt.genotype(), pt.generation(), Vec.of(raw.support.toDouble(), raw.confidence))
             }
+            org.jetbrains.bio.qfarm.util.Timings.add("$ph.epochs.accept_new", System.nanoTime() - acceptStart)
             val aucAfter = if (newRules.isEmpty()) aucNow
-            else AUC.compute(labels, bestLowerBoundScores(accepted + newRules, rows, z))
+            else org.jetbrains.bio.qfarm.util.Timings.time("$ph.epochs.gate_auc") { AUC.compute(labels, bestLowerBoundScores(accepted + newRules, rows, z)) }
             val gain = aucAfter - aucNow
             val kept = newRules.isNotEmpty() && gain >= mm.minAucGain
             records += EpochRecord(epoch, epochGenerations, outcome.monitor?.stopGeneration, epochFront.size(), newRules.size, kept, gain)

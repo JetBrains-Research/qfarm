@@ -58,7 +58,14 @@ data class StopCalibrationRecord(
      * ANALYSIS ONLY (temporary): own-front AUC per generation, every `aucEveryGenerations`
      * generations and at generation 1; NaN in between. Computed after the evolution ended.
      */
-    val auc: List<Double> = emptyList()
+    val auc: List<Double> = emptyList(),
+    /**
+     * ANALYSIS ONLY: individuals of the population that duplicate an earlier one, per generation, by kind:
+     * same bounds (values), same (support, confidence) fitness, same covered rows.
+     */
+    val duplicatesBounds: List<Int> = emptyList(),
+    val duplicatesMetrics: List<Int> = emptyList(),
+    val duplicatesRows: List<Int> = emptyList()
 )
 
 /**

@@ -20,6 +20,7 @@ import org.jetbrains.letsPlot.label.ylab
 import org.jetbrains.letsPlot.letsPlot
 import org.jetbrains.letsPlot.scale.guides
 import org.jetbrains.letsPlot.scale.scaleColorManual
+import org.jetbrains.letsPlot.scale.scaleShapeManual
 import org.jetbrains.letsPlot.tooltips.layerTooltips
 import kotlin.math.max
 
@@ -35,7 +36,8 @@ fun buildParetoFrontPlotCombined(
         val y: Double,
         val rulePct: String,   // old rule text with percentiles (used as title)
         val ruleNum: String,   // new numeric multi-line rule (tooltip body)
-        val idx: Int           // index in original front for metrics lookup
+        val idx: Int,          // index in original front for metrics lookup
+        val epoch: Int = 1     // online epoch that found the rule
     )
 
     fun extractSortedPoints(
@@ -63,7 +65,8 @@ fun buildParetoFrontPlotCombined(
                 y = y,
                 rulePct = rulePct,
                 ruleNum = ruleNum,
-                idx = idx
+                idx = idx,
+                epoch = s.epochs?.getOrNull(idx) ?: 1
             )
         }.sortedBy { it.x }
     }
@@ -81,6 +84,11 @@ fun buildParetoFrontPlotCombined(
 
     val (breaks, palette) = buildPalette(seriesList.map { it.name })
 
+    // online epochs: marker shape by epoch (circle 1, triangle 2, square 3, diamond 4) and the epoch in the tooltip
+    val markEpochs = seriesList.any { it.epochs != null }
+    val epochShapes = listOf(16, 17, 15, 18, 8, 4)
+    val maxEpoch = seriesList.maxOfOrNull { s -> s.epochs?.maxOrNull() ?: 1 } ?: 1
+
     // Tooltip (Y is Confidence)
     val tt = layerTooltips()
         .title("@rulePct")
@@ -88,6 +96,7 @@ fun buildParetoFrontPlotCombined(
         .line("@ruleNum")
         .line("TP=@TP  FP=@FP \n TN=@TN  FN=@FN")
         .line("Type1 vs Type2 error =@ratio")
+        .let { if (markEpochs) it.line("epoch @epoch") else it }
 
 
     var plot = letsPlot() +
@@ -95,6 +104,13 @@ fun buildParetoFrontPlotCombined(
             scaleColorManual(breaks = breaks, values = palette) +
             guides(color = "none") +
             ggsize(PLOT_WIDTH, PLOT_HEIGHT)
+    if (markEpochs) {
+        plot += scaleShapeManual(
+            values = (1..maxEpoch).map { epochShapes[(it - 1) % epochShapes.size] },
+            breaks = (1..maxEpoch).map { "$it" },
+            name = "epoch"
+        )
+    }
 
     // ---------------- Between-front fill clipped to [xL, xR] with vertical edges ----------------
 
@@ -238,12 +254,21 @@ fun buildParetoFrontPlotCombined(
             "FN"         to fns,
             "ratio"      to ratios
         )
-        plot += geomPoint(
-            data = pointData,
-            size = 2.8,
-            alpha = 0.95,
-            tooltips = tt
-        ) { x = "SupportX"; y = "Confidence"; color = "series" }
+        if (markEpochs) {
+            plot += geomPoint(
+                data = pointData + ("epoch" to pts.map { "${it.epoch}" }),
+                size = 2.8,
+                alpha = 0.95,
+                tooltips = tt
+            ) { x = "SupportX"; y = "Confidence"; color = "series"; shape = "epoch" }
+        } else {
+            plot += geomPoint(
+                data = pointData,
+                size = 2.8,
+                alpha = 0.95,
+                tooltips = tt
+            ) { x = "SupportX"; y = "Confidence"; color = "series" }
+        }
     }
 
 

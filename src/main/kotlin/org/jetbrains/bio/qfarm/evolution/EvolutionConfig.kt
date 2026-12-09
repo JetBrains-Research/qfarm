@@ -41,15 +41,37 @@ data class EvolutionStats(
     /** Online epochs of a FULL evolution (null when multimodality mode is OFF or for CHEAP evolutions). */
     val epochs: org.jetbrains.bio.qfarm.evolution.coverage.EpochsSummary? = null,
     /** Epoch that found each rule of the evolution's front, in front order (null without epochs). */
-    val ruleEpochs: IntArray? = null
+    val ruleEpochs: IntArray? = null,
+    /** --dedupe-when generation: duplicates replaced in the population over the whole evolution. */
+    val dedupeReplaced: Long = 0,
+    /** Time spent finding and replacing them (included in [seconds] and [evolveSeconds]). */
+    val dedupeSeconds: Double = 0.0,
+    /** --dedupe: rules removed from the final front as duplicates. */
+    val dedupeFinalRemoved: Int = 0
 )
 
 data class ScoredFront(
+    /** Reported rules: all rules of the evolution, or the --final-front selection of them. */
     val front: ISeq<Phenotype<AttributeGene, Vec<DoubleArray>>>,
     val scores: DoubleArray,
-    /** The evolution that produced [front]; null for fronts not produced by one evolution. */
-    val evolution: EvolutionStats? = null
-)
+    /**
+     * The evolution that produced [front]; null for fronts not produced by one evolution. With a --final-front
+     * selection its ruleEpochs belong to the reported rules.
+     */
+    val evolution: EvolutionStats? = null,
+    /** All rules of the evolution when [front] is a selection of them (null: [front] is all of them). */
+    val allRules: ISeq<Phenotype<AttributeGene, Vec<DoubleArray>>>? = null,
+    /** Epoch of each rule of [allRules]. */
+    val allRuleEpochs: IntArray? = null,
+    /** How the reported rules were selected (null without --final-front / --roc-score). */
+    val selection: org.jetbrains.bio.qfarm.evolution.selection.FinalSelection? = null,
+) {
+    /** Rules that seed the children's evolutions: always all rules of the evolution. */
+    val seedFront: ISeq<Phenotype<AttributeGene, Vec<DoubleArray>>> get() = allRules ?: front
+
+    /** Epoch of each rule of [seedFront]. */
+    val seedEpochs: IntArray? get() = if (allRules != null) allRuleEpochs else evolution?.ruleEpochs
+}
 
 object EvolutionContext {
     val frontStack = ArrayDeque<ScoredFront>()

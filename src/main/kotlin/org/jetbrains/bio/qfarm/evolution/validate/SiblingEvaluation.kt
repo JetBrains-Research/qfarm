@@ -95,6 +95,10 @@ private fun evaluateOne(
             parentFront =
                 parent.frontForEvolution,
             parentEpochs =
+                parent.scored?.seedEpochs,
+            parentReported =
+                parent.scored?.front,
+            parentReportedEpochs =
                 parent.scored?.evolution?.ruleEpochs
         )
 
@@ -120,7 +124,9 @@ private fun evaluateOne(
         if (isLevel1) {
             AUC.compute(
                 datasetWithHeader.labels,
-                front.scores
+                if (org.jetbrains.bio.qfarm.params.finalFrontParams.level1Count)
+                    org.jetbrains.bio.qfarm.evaluation.fronts.computeFrontScores(front.front)
+                else front.scores
             )
         } else {
             delong?.auc2

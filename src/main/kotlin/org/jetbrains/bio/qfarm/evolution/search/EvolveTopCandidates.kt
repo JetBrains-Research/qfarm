@@ -77,15 +77,22 @@ fun evaluateAllAdditions(
 
                 val candidateFront = fullTopRange(
                         attributes = prefix + attr,
-                        parentFront = capturedParentFront,
-                        parentEpochs = effectiveParent?.evolution?.ruleEpochs
+                        parentFront = effectiveParent?.seedFront,
+                        parentEpochs = effectiveParent?.seedEpochs,
+                        parentReported = capturedParentFront,
+                        parentReportedEpochs = effectiveParent?.evolution?.ruleEpochs
                     )
 
                 if (isLevel1) {
 
+                    // --level1-score count: the level-1 test uses the count score (as its baseline does)
+                    val level1Scores = if (org.jetbrains.bio.qfarm.params.finalFrontParams.level1Count)
+                        org.jetbrains.bio.qfarm.evaluation.fronts.computeFrontScores(candidateFront.front)
+                    else candidateFront.scores
+                    val l1Start = System.nanoTime()
                     val auc = AUC.compute(
                         labels,
-                        candidateFront.scores
+                        level1Scores
                     )
 
                     val rawP = empiricalAucPValueGreater(
@@ -98,6 +105,7 @@ fun evaluateAllAdditions(
                         nTests = nTests
                     )
 
+                    org.jetbrains.bio.qfarm.util.Timings.add("FULL.level1_test", System.nanoTime() - l1Start)
                     CandidateAddition(
                         attr = attr,
                         front = candidateFront,
@@ -115,16 +123,16 @@ fun evaluateAllAdditions(
                         "Non-level-1 candidate requires a parent front."
                     }
 
-                    val delong = DeLong.compare(
+                    val delong = org.jetbrains.bio.qfarm.util.Timings.time("FULL.delong") { DeLong.compare(
                         labels,
                         effectiveParent.scores,
                         candidateFront.scores
-                    )
+                    ) }
 
-                    val improvement = frontDistance(
+                    val improvement = org.jetbrains.bio.qfarm.util.Timings.time("FULL.front_distance") { frontDistance(
                         effectiveParent.front,
                         candidateFront.front
-                    )
+                    ) }
 
                     CandidateAddition(
                         attr = attr,

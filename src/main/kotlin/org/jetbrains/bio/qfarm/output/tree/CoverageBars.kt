@@ -16,7 +16,9 @@ import kotlin.math.roundToInt
 data class Interval(
     val attr: String,
     val lo: Double,
-    val hi: Double
+    val hi: Double,
+    /** Online epoch that found the rule of this condition (1 = the evolution as before). */
+    val epoch: Int = 1
 )
 
 /** Number of values of the ascending [col] that are strictly below [v]. */
@@ -58,15 +60,18 @@ fun coveredPercentRange(col: DoubleArray, lo: Double, hi: Double): Pair<Double, 
 
 /**
  * One [Interval] per non-default condition of every rule of [front] that is inside the support
- * window — the same rules the Pareto front plot shows.
+ * window — the same rules the Pareto front plot shows. [epochs] (aligned with [front], null = all
+ * epoch 1) tags each interval with the epoch of its rule.
  */
 fun ruleIntervals(
-    front: ISeq<Phenotype<AttributeGene, Vec<DoubleArray>>>
+    front: ISeq<Phenotype<AttributeGene, Vec<DoubleArray>>>,
+    epochs: IntArray? = null
 ): List<Interval> =
-    front.filter { pt ->
+    front.asList().withIndex().filter { (_, pt) ->
         val support = pt.fitness().data()[0]
         support >= hp.minSupport && support <= hp.maxSupport
-    }.flatMap { pt ->
+    }.flatMap { (i, pt) ->
+        val epoch = epochs?.getOrNull(i) ?: 1
         (pt.genotype()[0] as RuleSideChromosome)
             .asSequence()
             .filterNotNull()
@@ -77,7 +82,7 @@ fun ruleIntervals(
                     gene.lowerBound,
                     gene.upperBound
                 )
-                Interval(columnNames[gene.attributeIndex], lo, hi)
+                Interval(columnNames[gene.attributeIndex], lo, hi, epoch)
             }
             .toList()
     }
@@ -137,3 +142,32 @@ fun buildCoverageBars(
 /** Coverage bars of the rules of [front], computed from their genes (see [ruleIntervals]). */
 fun buildBarsFromFront(front: ISeq<Phenotype<AttributeGene, Vec<DoubleArray>>>): Map<String, String> =
     buildCoverageBars(ruleIntervals(front))
+
+/**
+ * Per attribute and bin of the bars of [buildCoverageBars]: the share of the bin's coverage that comes
+ * from the rules of each epoch (index e - 1; all zero for an empty bin). Same sampling as the bars, so
+ * the shares belong exactly to the drawn heights.
+ */
+fun coverageEpochShares(
+    intervals: List<Interval>,
+    bins: Int = 20
+): Map<String, List<DoubleArray>> {
+    val nEpochs = intervals.maxOfOrNull { it.epoch } ?: 1
+    return intervals.groupBy { it.attr }.mapValues { (_, ranges) ->
+        val cov = Array(bins) { DoubleArray(nEpochs) }
+        for (r in ranges) {
+            if (r.hi <= r.lo) continue
+            val nSamples = max(20, (r.hi - r.lo).roundToInt())
+            for (k in 0 until nSamples) {
+                val x = r.lo + (r.hi - r.lo) * k / (nSamples - 1)
+                val bin = ((x / 100.0) * bins).toInt().coerceIn(0, bins - 1)
+                cov[bin][r.epoch - 1] += 1.0
+            }
+        }
+        cov.map { b -> val t = b.sum(); if (t > 0) DoubleArray(nEpochs) { b[it] / t } else DoubleArray(nEpochs) }
+    }
+}
+
+/** Epoch shares of the coverage bars of the rules of [front] (see [coverageEpochShares]). */
+fun epochSharesFromFront(front: ISeq<Phenotype<AttributeGene, Vec<DoubleArray>>>, epochs: IntArray?): Map<String, List<DoubleArray>> =
+    coverageEpochShares(ruleIntervals(front, epochs))

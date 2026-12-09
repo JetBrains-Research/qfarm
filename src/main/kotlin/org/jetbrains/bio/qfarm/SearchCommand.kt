@@ -10,6 +10,12 @@ import org.jetbrains.bio.qfarm.params.RocComparisonMode
 import org.jetbrains.bio.qfarm.params.stopParams
 import org.jetbrains.bio.qfarm.params.MultimodalityMode
 import org.jetbrains.bio.qfarm.params.multimodalityParams
+import org.jetbrains.bio.qfarm.params.finalFrontParams
+import org.jetbrains.bio.qfarm.params.dedupeParams
+import org.jetbrains.bio.qfarm.params.FinalFrontMode
+import org.jetbrains.bio.qfarm.params.FinalKRule
+import org.jetbrains.bio.qfarm.params.EpochSplit
+import org.jetbrains.bio.qfarm.params.RocScore
 import org.jetbrains.bio.qfarm.util.parseAbsoluteRange
 import org.jetbrains.bio.qfarm.util.parsePercentileRange
 
@@ -365,6 +371,57 @@ class SearchCommand : CliktCommand(name = "search") {
         """.trimIndent()
     ).choice("skip", "coarse", "projected")
 
+    private val multimodalityCheapOpt by option(
+        "--multimodality-cheap",
+        metavar = "MODE",
+        help = """
+            off: cheap evolutions run one epoch (default). epochs: they also
+            run online epochs (with --multimodality epochs), at most
+            --max-epochs-cheap, so attributes with several regions rank better.
+        """.trimIndent()
+    ).choice("off", "epochs")
+
+    private val maxEpochsCheapOpt by option(
+        "--max-epochs-cheap", metavar = "COUNT",
+        help = "Cap on the epochs of a cheap evolution. Default: ${multimodalityParams.cheapMaxEpochs}."
+    ).int().restrictTo(min = 1)
+
+    private val cheapScoreOpt by option(
+        "--cheap-score",
+        metavar = "SCORE",
+        help = """
+            How cheap candidates are ranked. count: number of covering rules
+            (default). same: the --roc-score of the full evolutions.
+        """.trimIndent()
+    ).choice("count", "same")
+
+    private val level1ScoreOpt by option(
+        "--level1-score",
+        metavar = "SCORE",
+        help = """
+            Score of the level-1 random-AUC test. same: --roc-score (default).
+            count: number of covering rules (with a count baseline), which has
+            more power for weak single attributes.
+        """.trimIndent()
+    ).choice("count", "same")
+
+    private val fitRidgeOpt by option(
+        "--fit-ridge", metavar = "VALUE",
+        help = "Ridge of the logistic fit of --roc-score fitted. Default: ${finalFrontParams.fitRidge}."
+    ).double().restrictTo(min = 0.0)
+
+    private val profileOpt by option(
+        "--profile",
+        metavar = "NAME",
+        help = """
+            Sets several options at once; options given explicitly win. v2:
+            --multimodality epochs --multimodality-cheap epochs --cheap-score
+            same --final-front all --roc-score fitted --dedupe rows --roc-comp c
+            --level1-score count.
+            Default: none.
+        """.trimIndent()
+    ).choice("v2")
+
     private val maxEpochsOpt by option(
         "--max-epochs",
         metavar = "COUNT",
@@ -373,6 +430,136 @@ class SearchCommand : CliktCommand(name = "search") {
             --multimodality epochs. Default: ${multimodalityParams.maxEpochs}.
         """.trimIndent()
     ).int().restrictTo(min = 1)
+
+    // =====================================================================
+    // Final rule list per node (reported rules and ROC score)
+    // =====================================================================
+
+    private val finalFrontOpt by option(
+        "--final-front",
+        metavar = "MODE",
+        help = """
+            Which rules of a full evolution a node reports (they drive ROC/AUC,
+            DeLong, MERGE, front distance, labels, plots, tree.jsonl; children
+            are still seeded with all rules). all: every rule (default). thin:
+            per epoch, the rules of its Pareto front that cover the largest
+            (support, confidence) area, K in total. lasso: L1 logistic
+            regression on the rules with non-negative weights, K rules. 
+            lasso-signed: the same with weights of any sign (RuleFit).
+        """.trimIndent()
+    ).choice("all", "thin", "lasso", "lasso-signed")
+
+    private val finalKOpt by option(
+        "--final-k",
+        metavar = "K",
+        help = "Number of reported rules with --final-k-rule fixed. Default: ${finalFrontParams.k}."
+    ).int().restrictTo(min = 2)
+
+    private val finalKRuleOpt by option(
+        "--final-k-rule",
+        metavar = "RULE",
+        help = """
+            How K is chosen per node. fixed: --final-k (default). front: a
+            fraction (--final-k-factor, default ${finalFrontParams.kFrontFraction}) of the node's epoch-1 front.
+            population: a fraction (default ${finalFrontParams.kPerPopulation}) of the population.
+            rows: factor (default ${finalFrontParams.kPerSqrtRows}) x sqrt(rows).
+        """.trimIndent()
+    ).choice("fixed", "front", "population", "rows")
+
+    private val finalKFactorOpt by option(
+        "--final-k-factor",
+        metavar = "VALUE",
+        help = "Factor of --final-k-rule front, population or rows."
+    ).double().restrictTo(min = 0.0)
+
+    private val finalSplitOpt by option(
+        "--final-split",
+        metavar = "SPLIT",
+        help = """
+            How --final-front thin splits K between epochs. size: in
+            proportion to each epoch's Pareto front (default). equal: equally.
+            gain: in proportion to each epoch's AUC contribution.
+        """.trimIndent()
+    ).choice("size", "equal", "gain")
+
+    // =====================================================================
+    // Duplicate rules
+    // =====================================================================
+
+    private val dedupeOpt by option(
+        "--dedupe",
+        metavar = "KIND",
+        help = """
+            Which rules count as duplicates in full evolutions (default: as
+            before: none removed with --final-front all, same covered rows with
+            thin/lasso). off: keep all (also inside thin/lasso). bounds: same
+            attributes and bounds in values. percentiles: same bounds in
+            percentiles. rounded: percentile bounds equal after rounding to
+            --dedupe-round. rows: same covered rows. metrics: same support and
+            confidence. near: covered rows overlapping by Jaccard at least
+            --dedupe-jaccard.
+        """.trimIndent()
+    ).choice("off", "bounds", "percentiles", "rounded", "rows", "metrics", "near")
+
+    private val dedupeWhenOpt by option(
+        "--dedupe-when",
+        metavar = "WHEN",
+        help = """
+            final: clean only the final front of each full evolution (default).
+            generation: also replace duplicates in the population at the start
+            of every generation (see --dedupe-replace).
+        """.trimIndent()
+    ).choice("final", "generation")
+
+    private val dedupeReplaceOpt by option(
+        "--dedupe-replace",
+        metavar = "HOW",
+        help = "With --dedupe-when generation: mutate (default) the duplicate, or replace it by a random rule."
+    ).choice("mutate", "random")
+
+    private val dedupeJaccardOpt by option(
+        "--dedupe-jaccard", metavar = "VALUE", help = "Jaccard threshold of --dedupe near. Default: ${dedupeParams.jaccard}."
+    ).double().restrictTo(0.5, 1.0)
+
+    private val dedupeRoundOpt by option(
+        "--dedupe-round", metavar = "STEP", help = "Percentile grid of --dedupe rounded. Default: ${dedupeParams.roundStep}."
+    ).double().restrictTo(min = 1e-6, max = 0.49)
+
+    private val logDuplicatesOpt by option(
+        "--log-duplicates",
+        help = "With --stop-mode log: also count duplicates in the population every generation (costly on large data)."
+    ).flag()
+
+    private val stopModeOpt by option(
+        "--stop-mode",
+        metavar = "MODE",
+        help = """
+            stop: evolutions end when the stop criterion fires (default). log:
+            they run to the generation cap; the criterion and per-generation
+            convergence data are written to stop_calibration.jsonl (analysis).
+            off: no criterion.
+        """.trimIndent()
+    ).choice("stop", "log", "off")
+
+    private val finalProtectOpt by option(
+        "--final-protect",
+        metavar = "COUNT",
+        help = """
+            With --final-front thin: the rules with the best Wilson lower bound
+            of each epoch that are always kept; the hypervolume chooses the
+            rest. Default: ${finalFrontParams.thinProtect} (pure hypervolume).
+        """.trimIndent()
+    ).int().restrictTo(min = 0)
+
+    private val rocScoreOpt by option(
+        "--roc-score",
+        metavar = "SCORE",
+        help = """
+            How rows are scored from the reported rules for ROC, AUC and DeLong.
+            count: number of covering rules (default). gain: confidence of the
+            most specific covering rule. fitted: logistic weights of the rules.
+        """.trimIndent()
+    ).choice("count", "gain", "fitted")
 
     // =====================================================================
     // Mutation parameters
@@ -501,7 +688,7 @@ class SearchCommand : CliktCommand(name = "search") {
                 alphaThresholdOpt ?: hp.alphaThreshold,
             maxWidth = maxWidthOpt ?: hp.maxWidth,
             rocComparison =
-                parseRocComparisonMode(rocComparisonOpt)
+                parseRocComparisonMode(rocComparisonOpt ?: (if (profileOpt == "v2") "c" else null))
                     ?: hp.rocComparison,
             randomAucBaselineColumns =
                 randomAucBaselineColumnsOpt
@@ -528,13 +715,24 @@ class SearchCommand : CliktCommand(name = "search") {
                 else stopStdPerPopOpt ?: stopParams.limitPerIndividual
         )
 
+        val v2 = profileOpt == "v2"
+        if (v2 && hp.maxWidth < 1.0) {
+            println("[profile v2] --max-width ${hp.maxWidth} < 1: with --roc-comp c every child rule must cut the new attribute, " +
+                    "so children can rank below their parent for reasons unrelated to it (use --max-width 1.0)")
+        }
         multimodalityParams = multimodalityParams.copy(
-            mode = when (multimodalityOpt) {
+            mode = when (multimodalityOpt ?: (if (v2) "epochs" else null)) {
                 "log" -> MultimodalityMode.LOG_ONLY
                 "epochs" -> MultimodalityMode.EPOCHS
                 "off" -> MultimodalityMode.OFF
                 else -> multimodalityParams.mode
             },
+            cheap = when (multimodalityCheapOpt ?: (if (v2) "epochs" else null)) {
+                "epochs" -> true
+                "off" -> false
+                else -> multimodalityParams.cheap
+            },
+            cheapMaxEpochs = maxEpochsCheapOpt ?: multimodalityParams.cheapMaxEpochs,
             maxEpochs = maxEpochsOpt ?: multimodalityParams.maxEpochs,
             highDimTest = when (highDimTestOpt) {
                 "coarse" -> org.jetbrains.bio.qfarm.params.HighDimTest.COARSE
@@ -548,6 +746,82 @@ class SearchCommand : CliktCommand(name = "search") {
                 else -> multimodalityParams.coverageTest
             }
         )
+
+        dedupeParams = dedupeParams.copy(
+            key = when (val k = dedupeOpt ?: (if (v2) "rows" else null)) {
+                null -> dedupeParams.key
+                else -> org.jetbrains.bio.qfarm.params.DedupeKey.valueOf(k.uppercase())
+            },
+            whenTo = when (dedupeWhenOpt) {
+                "generation" -> org.jetbrains.bio.qfarm.params.DedupeWhen.GENERATION
+                "final" -> org.jetbrains.bio.qfarm.params.DedupeWhen.FINAL
+                else -> dedupeParams.whenTo
+            },
+            replace = when (dedupeReplaceOpt) {
+                "random" -> org.jetbrains.bio.qfarm.params.DedupeReplace.RANDOM
+                "mutate" -> org.jetbrains.bio.qfarm.params.DedupeReplace.MUTATE
+                else -> dedupeParams.replace
+            },
+            jaccard = dedupeJaccardOpt ?: dedupeParams.jaccard,
+            logDuplicates = logDuplicatesOpt || dedupeParams.logDuplicates,
+            roundStep = dedupeRoundOpt ?: dedupeParams.roundStep,
+        )
+        stopModeOpt?.let { m ->
+            stopParams = stopParams.copy(mode = when (m) {
+                "log" -> org.jetbrains.bio.qfarm.params.StopMode.LOG_ONLY
+                "off" -> org.jetbrains.bio.qfarm.params.StopMode.OFF
+                else -> org.jetbrains.bio.qfarm.params.StopMode.STOP
+            })
+        }
+
+        finalFrontParams = run {
+            val kRule = when (finalKRuleOpt) {
+                "front" -> FinalKRule.FRONT
+                "population" -> FinalKRule.POPULATION
+                "rows" -> FinalKRule.ROWS
+                "fixed" -> FinalKRule.FIXED
+                else -> finalFrontParams.kRule
+            }
+            val f = finalKFactorOpt
+            finalFrontParams.copy(
+                mode = when (finalFrontOpt) {
+                    "thin" -> FinalFrontMode.THIN
+                    "lasso" -> FinalFrontMode.LASSO
+                    "lasso-signed" -> FinalFrontMode.LASSO_SIGNED
+                    "all" -> FinalFrontMode.ALL
+                    else -> finalFrontParams.mode
+                },
+                score = when (rocScoreOpt ?: (if (v2) "fitted" else null)) {
+                    "gain" -> RocScore.GAIN
+                    "fitted" -> RocScore.FITTED
+                    "count" -> RocScore.COUNT
+                    else -> finalFrontParams.score
+                },
+                kRule = kRule,
+                k = finalKOpt ?: finalFrontParams.k,
+                kFrontFraction = if (f != null && kRule == FinalKRule.FRONT) f else finalFrontParams.kFrontFraction,
+                kPerPopulation = if (f != null && kRule == FinalKRule.POPULATION) f else finalFrontParams.kPerPopulation,
+                kPerSqrtRows = if (f != null && kRule == FinalKRule.ROWS) f else finalFrontParams.kPerSqrtRows,
+                thinProtect = finalProtectOpt ?: finalFrontParams.thinProtect,
+                fitRidge = fitRidgeOpt ?: finalFrontParams.fitRidge,
+                level1Count = when (level1ScoreOpt ?: (if (v2) "count" else null)) {
+                    "count" -> true
+                    "same" -> false
+                    else -> finalFrontParams.level1Count
+                },
+                cheapScore = when (cheapScoreOpt ?: (if (v2) "same" else null)) {
+                    "same" -> true
+                    "count" -> false
+                    else -> finalFrontParams.cheapScore
+                },
+                split = when (finalSplitOpt) {
+                    "equal" -> EpochSplit.EQUAL
+                    "gain" -> EpochSplit.GAIN
+                    "size" -> EpochSplit.SIZE
+                    else -> finalFrontParams.split
+                },
+            )
+        }
 
         initializeRandomGenerator()
 

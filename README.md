@@ -444,10 +444,73 @@ Nodes with more than 3 attributes are not tested and run one epoch.
 `--max-epochs` (default: 4)  
 Cap on the number of epochs per full evolution.
 
+`--multimodality-cheap` (default: `off`), `--max-epochs-cheap` (default: 2)  
+`epochs`: cheap evolutions also run online epochs (needs `--multimodality epochs`), so attributes whose positives sit in several regions rank better among the cheap candidates. The cheap candidates of every expanded node (cheap AUC, epochs, selected or not) are written to `tree.jsonl` (`node.cheap_candidates`, `summary.root_cheap_candidates`, `summary.epochs_cheap`).
+
 `--high-dim-test` (default: `skip`)  
 How the coverage test treats nodes with 3 or more attributes. `skip`: normal grid up to 3 attributes, no test above. `coarse`: a coarser grid (40 rows per cell, at least 3 bins per attribute, cells read without neighbours) at any depth. `projected`: a 2-D grid at any depth, the new attribute by the parent's prediction; the seed box comes from the rows of the flagged region. Nodes with 1 or 2 attributes always use the normal grid. `tree.jsonl` records the space of every test (`coverage_tests[].space`, `bins`).
 
 The settings used are written to `log.jsonl` (metadata line, restored by `validate`) and `tree.jsonl` (`multimodality`).
+
+**Epochs in the outputs** (only with `--multimodality epochs`; other runs write the same files as before):
+- **Coverage bars** (`final_rules_summary.txt`, `final_rules_table.csv`, `full_tree.svg`): one bar per attribute, as before. Each bin is coloured by the epoch whose rules cover it: epoch 1 blue, 2 red, 3 green, 4 orange. A bin covered by rules of several epochs blends their colours by share, so half epoch 1 and half epoch 2 is purple. The text files use ANSI colour codes; read them with `cat` or `less -R`. `final_rules_summary.txt` and `full_tree.svg` start with a colour legend. The labels in `log.jsonl` stay plain, because `validate` reads them.
+- **Front plots** (`front_plots/*_pf.html`): marker shape by epoch (circle 1, triangle 2, square 3, diamond 4), and `epoch` in the tooltip.
+- **Rules**: `representative_rules_table.tsv` gets an `epoch` column; `tree.jsonl` already has `node.rules[].epoch`.
+
+---
+
+### Final rule list per node (experimental, off by default)
+
+By default a node reports every rule of its full evolution, and rows are scored by the number of covering rules. These options change which rules a node reports and how rows are scored. The reported rules drive the ROC/AUC, DeLong, MERGE, front distance, labels, front plots, representative rules and `tree.jsonl`. Children are still seeded with all rules, and cheap evolutions are not affected.
+
+`--final-front` (default: `all`)  
+`all`: every rule, as before.  
+`thin`: rules with the same covered rows are reduced to the simplest one. Then, per epoch, the K rules of the epoch's Pareto front that cover the largest (support, confidence) area are kept (exact hypervolume subset selection; reference point = support 0, base rate).  
+`lasso`: after the same deduplication, L1-penalised logistic regression (5% ridge) on the rule indicators, with non-negative weights. The penalty decreases until K rules have a weight. The 2 most confident rules of each epoch are always kept. Weights come from an unpenalised refit. It can stop below K when no further rule gets a positive weight.  
+`lasso-signed`: the same with weights of any sign and no protected rules (plain RuleFit selection), for reference.
+
+`--final-k` (default: 40), `--final-k-rule` (default: `fixed`), `--final-k-factor`  
+`fixed`: K = `--final-k`. `front`: K = factor (default 0.25) x the size of the node's epoch-1 front. `population`: K = factor (default 0.08) x population. `rows`: K = factor (default 0.4) x sqrt(rows).
+
+`--final-split` (default: `size`)  
+How `thin` splits K between epochs. `size`: in proportion to each epoch's Pareto front. `equal`: equally. `gain`: in proportion to each epoch's AUC contribution. Every epoch keeps at least 2 rules.
+
+`--final-protect` (default: 0)  
+With `thin`: the rules with the best Wilson lower bound (z = 1.645) of each epoch that are always kept; the hypervolume chooses the rest of the epoch's share.
+
+`--roc-score` (default: `count`)  
+`count`: number of covering rules, as before. `gain`: confidence of the most specific covering rule (the base rate if none), i.e. the coverage test's prediction. `fitted`: sum of the logistic weights of the covering rules (refitted on the combined rules under MERGE). The level-1 random-AUC baseline uses the same score (`fitted` is approximated by `gain` there).
+
+`--cheap-score` (default: `count`)  
+How cheap candidates are ranked: `count` (number of covering rules, as before) or `same` (the `--roc-score` of the full evolutions, on all rules of the cheap front).
+
+`--fit-ridge` (default: 0.001)  
+Ridge of the non-negative logistic fit behind `--roc-score fitted`. With `fitted`, the level-1 random-AUC baseline refits the weights on every shuffle's windows, so both carry the same in-sample optimism.
+
+`--level1-score` (default: `same`)  
+Score of the level-1 random-AUC test: `same` (the `--roc-score`) or `count` (number of covering rules, with a count baseline). The count statistic has a tighter null distribution, so weak single attributes keep their power; on noisy data the fitted score loses them.
+
+`--profile v2` (default: none)  
+Sets the options decided in the multimodality studies at once (explicit options win): `--multimodality epochs --multimodality-cheap epochs --cheap-score same --final-front all --roc-score fitted --dedupe rows --roc-comp c --level1-score count`. Use it with `--max-width 1.0`: with CHILD every child rule must constrain the new attribute.
+
+`tree.jsonl` (schema 7): `node.rules` are the reported rules (with `weight` under `lasso` or `fitted`), `node.rules_not_selected` the others with a reason, and `node.final_front` records K, the epoch quotas, the lasso penalty and the number of duplicates. The settings are written to `log.jsonl` (restored by `validate`) and to `tree.jsonl` (`final_front`).
+
+Example: `--multimodality epochs --final-front thin --roc-score gain`
+
+---
+
+### Duplicate rules (experimental, off by default)
+
+`--dedupe` (default: unset = as before: no cleaning with `--final-front all`, same covered rows inside `thin`/`lasso`)  
+Which rules of a full evolution count as duplicates. `off`: keep all (also inside thin/lasso). `bounds`: same attributes and bounds in values. `percentiles`: same bounds in percentiles. `rounded`: percentile bounds equal after rounding to `--dedupe-round` (default 0.005). `rows`: same covered rows. `metrics`: same support and confidence, whatever the attributes. `near`: covered rows overlapping by Jaccard at least `--dedupe-jaccard` (default 0.98). Among duplicates the rule of the earliest epoch, then with the fewest conditions, then with the best Wilson lower bound is kept.
+
+`--dedupe-when` (default: `final`)  
+`final`: only the final front of each full evolution is cleaned. `generation`: at the start of every generation, duplicates in the population are replaced (`--dedupe-replace mutate`: a mutated copy, default; `random`: a new random rule), and the final front is cleaned as well. Cheap evolutions are not affected.
+
+`--stop-mode` (default: `stop`)  
+`log` runs every evolution to the generation cap and writes per-generation convergence data (hypervolume, front points, duplicates in the population) to `stop_calibration.jsonl`; `off` has no criterion.
+
+`tree.jsonl` records the settings (`dedupe`) and per node `evolution.dedupe_final_removed`, `dedupe_replaced`, `dedupe_seconds`.
 
 ---
 

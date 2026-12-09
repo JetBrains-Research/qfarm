@@ -123,6 +123,8 @@ class ValidateCommand : CliktCommand(name = "validate") {
         // re-evolve with the stop settings of the original run (older logs: defaults)
         metadata.stopCriterion?.let { stopParams = it }
         metadata.multimodality?.let { org.jetbrains.bio.qfarm.params.multimodalityParams = it }
+        metadata.finalFront?.let { org.jetbrains.bio.qfarm.params.finalFrontParams = it }
+        metadata.dedupe?.let { org.jetbrains.bio.qfarm.params.dedupeParams = it }
 
         initEnvironment(
             dataPath = dataPath,

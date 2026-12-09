@@ -40,6 +40,10 @@ class StopMonitor(
     private val hypervolume = ArrayList<Double>()
     private val frontPoints = ArrayList<Int>()
     private val evolveSeconds = ArrayList<Double>()
+    private val dupBounds = ArrayList<Int>()
+    private val dupMetrics = ArrayList<Int>()
+    private val dupRows = ArrayList<Int>()
+    private val dupRowsCache = HashMap<List<Double>, org.jetbrains.bio.qfarm.evolution.dedupe.Rows>()
 
     // Analysis only: fronts as rule keys, turned into AUC values in finish(), after the evolution.
     private val sampledFronts = ArrayList<Pair<Int, List<RuleKey>>>()   // (index in generation lists, front)
@@ -93,6 +97,11 @@ class StopMonitor(
 
         if (logging) {
             val t0 = System.nanoTime()
+            if (org.jetbrains.bio.qfarm.params.dedupeParams.logDuplicates) {
+                val dup = org.jetbrains.bio.qfarm.evolution.dedupe.duplicateCounts(result.population(), env, dupRowsCache)
+                dupBounds += dup[0]; dupMetrics += dup[1]; dupRows += dup[2]
+                if (dupRowsCache.size > 20000) dupRowsCache.clear()
+            }
             val keys = FrontAucTracker.keys(stopFront.takeIf { firesNow } ?: ISeq.of(paretoFrontOf(result.population())))
             lastKeys = keys
             if (firesNow) stopKeys = keys
@@ -144,7 +153,10 @@ class StopMonitor(
                 hypervolume = hypervolume,
                 frontPoints = frontPoints,
                 evolveSecondsPerGeneration = evolveSeconds,
-                auc = auc
+                auc = auc,
+                duplicatesBounds = dupBounds,
+                duplicatesMetrics = dupMetrics,
+                duplicatesRows = dupRows
             )
         )
     }

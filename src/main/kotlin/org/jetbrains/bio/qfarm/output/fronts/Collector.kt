@@ -1,5 +1,6 @@
 package org.jetbrains.bio.qfarm.output.fronts
 
+import org.jetbrains.bio.qfarm.output.tree.EpochColors
 import org.jetbrains.bio.qfarm.output.tree.RuleTreeNode
 import org.jetbrains.bio.qfarm.rightGene
 import org.jetbrains.bio.qfarm.params.hp
@@ -14,8 +15,13 @@ data class ExportRuleRow(
     val pValue: Double?,
     val auc: Double?,
     val area: Double?,
-    val label: String?
-)
+    val label: String?,
+    /** Epoch shares of the label's bars (EPOCHS runs only; see RuleTreeNode.labelEpochs). */
+    val labelEpochs: Map<String, List<DoubleArray>>? = null
+) {
+    /** The label with its bars coloured by epoch (the plain label when there are no epoch shares). */
+    val coloredLabel: String? get() = EpochColors.colorLabel(label, labelEpochs)
+}
 
 fun buildExportRows(
     root: RuleTreeNode,
@@ -64,7 +70,8 @@ fun buildExportRows(
             pValue = meta?.get("pValue") as? Double,
             auc = meta?.get("auc") as? Double,
             area = meta?.get("totalArea") as? Double,
-            label = node.label
+            label = node.label,
+            labelEpochs = node.labelEpochs
         )
 
         rows += row

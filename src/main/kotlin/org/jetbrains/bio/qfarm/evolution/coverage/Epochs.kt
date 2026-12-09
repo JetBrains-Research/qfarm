@@ -39,7 +39,13 @@ data class EpochsSummary(
 }
 
 /** Run-wide counts of the online epochs (reported in the tree.jsonl summary). */
-object EpochTotals {
+/** Epoch counts summed over the full evolutions of the run (cheap ones in [CheapEpochTotals]). */
+object EpochTotals : EpochCounter()
+
+/** Epoch counts of the cheap evolutions (--multimodality-cheap epochs). */
+object CheapEpochTotals : EpochCounter()
+
+open class EpochCounter {
     private var evolutions = 0
     private var withExtraEpochRun = 0
     private var withExtraEpochKept = 0

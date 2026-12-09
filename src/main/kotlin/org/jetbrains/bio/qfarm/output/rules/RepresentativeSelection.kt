@@ -6,6 +6,7 @@ import org.jetbrains.bio.qfarm.evolution.ScoredFront
 import org.jetbrains.bio.qfarm.statistics.delong.DeLongResult
 import org.jetbrains.bio.qfarm.util.DatasetWithHeader
 import org.jetbrains.bio.qfarm.util.numericRuleString
+import org.jetbrains.bio.qfarm.output.tree.EpochColors
 import kotlin.math.abs
 
 fun selectRepresentativeIndices(
@@ -109,6 +110,7 @@ fun extractFullRows(
     // 1. Select representatives
     // -------------------------------
     val selectedIdx = selectRepresentativeIndices(front, metricsList, k)
+    val epochs = if (EpochColors.active) front.evolution?.ruleEpochs?.takeIf { it.size == front.front.size() } else null
 
     // -------------------------------
     // 2. Build rows
@@ -144,7 +146,8 @@ fun extractFullRows(
             deltaArea = nodeMeta["deltaArea"]?.toString()?.toDoubleOrNull(),
             totalArea = nodeMeta["totalArea"]?.toString()?.toDoubleOrNull(),
             deLong = deLong,
-            ruleAttributes = ruleAttributes
+            ruleAttributes = ruleAttributes,
+            epoch = epochs?.get(idx)
         )
     }
 }

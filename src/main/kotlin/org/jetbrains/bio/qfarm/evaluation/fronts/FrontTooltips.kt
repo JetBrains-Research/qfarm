@@ -27,7 +27,9 @@ data class PFSeries(
     val name: String,
     val front: ISeq<Phenotype<AttributeGene, Vec<DoubleArray>>>,
     val metrics: List<ConfusionMetrics>? = null,
-    val bestIndex: Int? = null
+    val bestIndex: Int? = null,
+    /** Online epoch of each rule of [front] (null = not marked; set only in EPOCHS runs). */
+    val epochs: IntArray? = null
 )
 
 fun toPFSeries(

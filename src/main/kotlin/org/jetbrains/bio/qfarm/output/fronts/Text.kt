@@ -1,5 +1,6 @@
 package org.jetbrains.bio.qfarm.output.fronts
 
+import org.jetbrains.bio.qfarm.output.tree.EpochColors
 import org.jetbrains.bio.qfarm.rightGene
 import org.jetbrains.bio.qfarm.params.hp
 import java.io.BufferedWriter
@@ -39,6 +40,12 @@ fun writeTxtLight(rows: List<ExportRuleRow>, file: File) {
     val columnGap = 4
 
     file.bufferedWriter().use { w ->
+
+        // online epochs: the bars are coloured by epoch (ANSI codes; view with cat or less -R)
+        if (rows.any { it.labelEpochs != null }) {
+            w.appendLine(EpochColors.legend())
+            w.appendLine()
+        }
 
         val header = buildString {
             append(pad("Tree", treeWidth))
@@ -159,7 +166,7 @@ fun writeTreeRow(
     columnGap: Int,
     treeLabel: String
 ) {
-    val plots = flattenLabel(row.label)
+    val plots = flattenLabel(row.coloredLabel)
 
     val line = buildString {
         append(pad(treeLabel, treeWidth))

@@ -109,9 +109,14 @@ data class MultimodalityParams(
     val coarseRowsPerCell: Int = 40,
     /** Fewest bins per attribute of the coarse grid. */
     val coarseMinBins: Int = 3,
+    /** Online epochs also in cheap evolutions (--multimodality-cheap epochs; needs mode EPOCHS). */
+    val cheap: Boolean = false,
+    /** Cap on the epochs of one cheap evolution (--max-epochs-cheap). */
+    val cheapMaxEpochs: Int = 2,
 ) {
     init {
         require(maxEpochs >= 1) { "maxEpochs must be >= 1, was $maxEpochs" }
+        require(cheapMaxEpochs >= 1) { "cheapMaxEpochs must be >= 1, was $cheapMaxEpochs" }
         require(explainedThreshold in 0.0..1.0) { "explainedThreshold must be in [0, 1], was $explainedThreshold" }
         require(weightPower > 0.0) { "weightPower must be > 0, was $weightPower" }
         require(shuffles >= 1) { "shuffles must be >= 1, was $shuffles" }

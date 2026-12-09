@@ -130,6 +130,8 @@ fun runValidation(
         .start()
         .waitFor()
 
+    org.jetbrains.bio.qfarm.output.tree.colorTreeSvg(OUTPUT.treeSvg)  // bars by epoch, EPOCHS runs only
+
     exportAllRuleFormats(
         RULE_TREE_ROOT
     )

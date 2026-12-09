@@ -6,6 +6,7 @@ import org.jetbrains.bio.qfarm.datasetWithHeader
 import org.jetbrains.bio.qfarm.evaluation.random.RandomAucBaseline
 import org.jetbrains.bio.qfarm.evolution.ScoredFront
 import org.jetbrains.bio.qfarm.evaluation.fronts.toPFSeries
+import org.jetbrains.bio.qfarm.output.tree.EpochColors
 import org.jetbrains.bio.qfarm.statistics.delong.AUC
 import org.jetbrains.bio.qfarm.statistics.delong.DeLong
 import org.jetbrains.bio.qfarm.statistics.delong.DeLongResult
@@ -33,12 +34,16 @@ fun renderFrontPlots(
         val parentName = if (hasRealParent) "Parent" else null
 
 // ---------- PF plot ----------
+        // online epochs: each rule carries its epoch (marker shape and tooltip); other runs plot as before
+        fun epochsOf(sf: ScoredFront) =
+            if (EpochColors.active) sf.evolution?.ruleEpochs?.takeIf { it.size == sf.front.size() } else null
+
         val pfSeries = buildList {
             if (hasRealParent) {
-                add(toPFSeries(parentScoredFront!!.front, "Parent", datasetWithHeader))
+                add(toPFSeries(parentScoredFront!!.front, "Parent", datasetWithHeader).copy(epochs = epochsOf(parentScoredFront)))
             }
 
-            add(toPFSeries(childScoredFront.front, "Child"))
+            add(toPFSeries(childScoredFront.front, "Child").copy(epochs = epochsOf(childScoredFront)))
         }
 
         val pfPlot = buildParetoFrontPlotCombined(

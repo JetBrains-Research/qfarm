@@ -37,7 +37,19 @@ fun mergeFronts(
     parentEpochs: IntArray?,
     childFront: ISeq<Phenotype<AttributeGene, Vec<DoubleArray>>>,
     childEpochs: IntArray?
-): ISeq<Phenotype<AttributeGene, Vec<DoubleArray>>> {
+): ISeq<Phenotype<AttributeGene, Vec<DoubleArray>>> = mergeFrontsWithEpochs(parentFront, parentEpochs, childFront, childEpochs).first
+
+/**
+ * [mergeFronts] plus the epoch of every rule of the merged front (the merged epoch-1 rules, then the
+ * parent's and the child's later rules); the epochs are null when neither front carries epochs.
+ */
+fun mergeFrontsWithEpochs(
+    parentFront: ISeq<Phenotype<AttributeGene, Vec<DoubleArray>>>?,
+    parentEpochs: IntArray?,
+    childFront: ISeq<Phenotype<AttributeGene, Vec<DoubleArray>>>,
+    childEpochs: IntArray?
+): Pair<ISeq<Phenotype<AttributeGene, Vec<DoubleArray>>>, IntArray?> {
+    fun valid(front: ISeq<*>?, epochs: IntArray?) = front != null && epochs != null && epochs.size == front.size()
     fun split(front: ISeq<Phenotype<AttributeGene, Vec<DoubleArray>>>, epochs: IntArray?) =
         if (epochs == null || epochs.size != front.size()) front.asList() to emptyList()
         else front.asList().filterIndexed { i, _ -> epochs[i] == 1 } to front.asList().filterIndexed { i, _ -> epochs[i] > 1 }
@@ -46,17 +58,29 @@ fun mergeFronts(
     val (parentFirst, parentLater) =
         if (parentFront == null) emptyList<Phenotype<AttributeGene, Vec<DoubleArray>>>() to emptyList() else split(parentFront, parentEpochs)
 
-    return paretoFrontOf(ISeq.of(parentFirst + childFirst)).append(parentLater).append(childLater)
+    val first = paretoFrontOf(ISeq.of(parentFirst + childFirst))
+    val merged = first.append(parentLater).append(childLater)
+    val epochs = if (!valid(parentFront, parentEpochs) && !valid(childFront, childEpochs)) null else {
+        fun later(front: ISeq<*>?, e: IntArray?) = if (valid(front, e)) e!!.filter { it > 1 } else emptyList()
+        (List(first.size()) { 1 } + later(parentFront, parentEpochs) + later(childFront, childEpochs)).toIntArray()
+    }
+    return merged to epochs
 }
 
 fun combinedParetoFront(
     parentScoredFront: ScoredFront?,
     childScoredFront: ScoredFront
-): ISeq<Phenotype<AttributeGene, Vec<DoubleArray>>> {
+): ISeq<Phenotype<AttributeGene, Vec<DoubleArray>>> = combinedParetoFrontWithEpochs(parentScoredFront, childScoredFront).first
+
+/** [combinedParetoFront] plus the epoch of each of its rules (see [mergeFrontsWithEpochs]). */
+fun combinedParetoFrontWithEpochs(
+    parentScoredFront: ScoredFront?,
+    childScoredFront: ScoredFront
+): Pair<ISeq<Phenotype<AttributeGene, Vec<DoubleArray>>>, IntArray?> {
 
     val parentFront = parentScoredFront?.front?.takeIf { !it.isEmpty }
 
-    return mergeFronts(
+    return mergeFrontsWithEpochs(
         parentFront, parentScoredFront?.evolution?.ruleEpochs,
         childScoredFront.front, childScoredFront.evolution?.ruleEpochs
     )

@@ -25,7 +25,10 @@ data class FullRuleRow(
     // node-level stats
     val deltaArea: Double?,
     val totalArea: Double?,
-    val deLong: DeLongResult?
+    val deLong: DeLongResult?,
+
+    /** Online epoch that found the rule (EPOCHS runs only; the column is written only then). */
+    val epoch: Int? = null
 )
 
 fun countActiveAttributes(pt: Phenotype<AttributeGene, Vec<DoubleArray>>): Int {
@@ -35,6 +38,8 @@ fun countActiveAttributes(pt: Phenotype<AttributeGene, Vec<DoubleArray>>): Int {
 }
 
 fun writeFullTsv(rows: List<FullRuleRow>, file: File) {
+
+    val withEpoch = rows.any { it.epoch != null }
 
     file.bufferedWriter().use { w ->
 
@@ -47,7 +52,7 @@ fun writeFullTsv(rows: List<FullRuleRow>, file: File) {
                 "pValue","pValueTwoSided","zScore",
                 "aucParent","aucChild",
                 "varParent","varChild","covariance"
-            ).joinToString("\t")
+            ).let { if (withEpoch) it + "epoch" else it }.joinToString("\t")
         )
 
         for (r in rows) {
@@ -76,7 +81,7 @@ fun writeFullTsv(rows: List<FullRuleRow>, file: File) {
                     r.deLong?.variance1,
                     r.deLong?.variance2,
                     r.deLong?.covariance
-                ).joinToString("\t")
+                ).let { if (withEpoch) it + (r.epoch ?: 1) else it }.joinToString("\t")
             )
         }
     }

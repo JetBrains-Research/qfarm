@@ -9,7 +9,9 @@ class RuleTreeNode(
     val depth: Int = 0,
     var parent: RuleTreeNode? = null,
     var plots: RenderedFrontPlots? = null,
-    var label: String? = null
+    var label: String? = null,
+    /** Per attribute of [label] and bin of its bar: share of the coverage from each online epoch (EPOCHS runs only). */
+    var labelEpochs: Map<String, List<DoubleArray>>? = null
 ) {
     val steps: MutableList<RuleStep> = mutableListOf()
     val children: MutableList<RuleTreeNode> = mutableListOf()

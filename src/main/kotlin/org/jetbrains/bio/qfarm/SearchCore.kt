@@ -39,10 +39,13 @@ fun runSearch() {
 
     EvolutionTotals.reset()
     org.jetbrains.bio.qfarm.evolution.coverage.EpochTotals.reset()
+    org.jetbrains.bio.qfarm.evolution.coverage.CheapEpochTotals.reset()
+    org.jetbrains.bio.qfarm.evolution.search.CheapLog.reset()
+    org.jetbrains.bio.qfarm.util.Timings.reset()
 
     PROGRESS.runStarted()
 
-    generateAnalyticalRandomAucBaseline(nShuffles = hp.randomAucBaselineColumns)
+    org.jetbrains.bio.qfarm.util.Timings.time("BASELINE.total") { generateAnalyticalRandomAucBaseline(nShuffles = hp.randomAucBaselineColumns) }
 
     PROGRESS.randomBaselineFinished()
 
@@ -54,7 +57,8 @@ fun runSearch() {
     )
 
     val emptyPrefix: MutableList<Int> = mutableListOf()
-    treeTraversal(emptyPrefix)
+    org.jetbrains.bio.qfarm.util.Timings.time("STAGE.tree_search_wall") { treeTraversal(emptyPrefix) }
+    val outputStart = System.nanoTime()
 
     PROGRESS.treeSearchFinished()
 
@@ -86,10 +90,14 @@ fun runSearch() {
         .start()
         .waitFor()
 
+    org.jetbrains.bio.qfarm.output.tree.colorTreeSvg(OUTPUT.treeSvg)  // bars by epoch, EPOCHS runs only
+
     exportAllRuleFormats(RULE_TREE_ROOT)
 
+    org.jetbrains.bio.qfarm.util.Timings.add("OUTPUT.tables_dot_svg", System.nanoTime() - outputStart)
     val elapsed = (System.nanoTime() - start) / 1_000_000_000.0
     println("\nTOTAL RUNTIME: $elapsed s")
+    org.jetbrains.bio.qfarm.util.Timings.add("STAGE.run_wall", System.nanoTime() - start)
 
     writeTreeJsonl(RULE_TREE_ROOT, OUTPUT.treeJsonl, startedAt, elapsed)
 

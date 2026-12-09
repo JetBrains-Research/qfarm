@@ -57,6 +57,7 @@ fun treeTraversal(prefix: List<Int>) {
                     System.nanoTime() -
                             cheapStartNano
                     ) / 1_000_000_000.0
+        org.jetbrains.bio.qfarm.util.Timings.add("STAGE.cheap_wall", System.nanoTime() - cheapStartNano)
 
         /*
          * The prefix expansion was still attempted, even if no
@@ -109,6 +110,7 @@ fun treeTraversal(prefix: List<Int>) {
             cheap = cheap,
             prefix = prefix
         )
+        CheapLog.record(prefix, cheap, selected)
 
         /*
          * This case may be possible if the beam limit is zero or the
@@ -167,6 +169,7 @@ fun treeTraversal(prefix: List<Int>) {
                     System.nanoTime() -
                             fullStartNano
                     ) / 1_000_000_000.0
+        org.jetbrains.bio.qfarm.util.Timings.add("STAGE.full_wall", System.nanoTime() - fullStartNano)
 
         // ============================================================
         // STEP 4: filter fully evaluated candidates
@@ -238,9 +241,9 @@ fun treeTraversal(prefix: List<Int>) {
         }
         val parentFrontForPlots = EvolutionContext.frontStack.lastOrNull()
         ensurePath(prefix)
-        val prerendered = candidates.indices.toList().parallelStream().map { i ->
+        val prerendered = org.jetbrains.bio.qfarm.util.Timings.time("STAGE.plots_wall") { candidates.indices.toList().parallelStream().map { i ->
             renderStepPlots(prefix, candidates[i].attr, candidates[i].front, parentFrontForPlots, childMeta[i])
-        }.toList()
+        }.toList() }
 
         for ((childIndex, candidate) in candidates.withIndex()) {
             val attr = candidate.attr

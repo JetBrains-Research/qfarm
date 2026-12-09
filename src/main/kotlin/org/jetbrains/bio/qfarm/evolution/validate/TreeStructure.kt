@@ -57,6 +57,6 @@ fun resolveParent(
 
     return ParentContext(
         scored = parentScored,
-        frontForEvolution = parentScored.front
+        frontForEvolution = parentScored.seedFront
     )
 }
