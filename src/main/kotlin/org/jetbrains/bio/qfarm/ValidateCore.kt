@@ -9,7 +9,6 @@ import org.jetbrains.bio.qfarm.output.fronts.exportAllRuleFormats
 import org.jetbrains.bio.qfarm.output.logs.RuleTreeJsonWriter
 import org.jetbrains.bio.qfarm.output.tree.RULE_TREE_ROOT
 import org.jetbrains.bio.qfarm.output.tree.exportLeafRules
-import org.jetbrains.bio.qfarm.output.tree.toDOTFromTrie
 import org.jetbrains.bio.qfarm.output.validate.writeTxtValidated
 import org.jetbrains.bio.qfarm.params.hp
 import org.jetbrains.bio.qfarm.params.stopParams
@@ -38,6 +37,7 @@ fun runValidation(
     )
 
     OUTPUT.init()
+    org.jetbrains.bio.qfarm.evaluation.fronts.FrontMetrics.reset()
 
 
     RULE_JSON_WRITER =
@@ -105,27 +105,7 @@ fun runValidation(
         datasetWithHeader
     )
 
-    val dot =
-        toDOTFromTrie(
-            RULE_TREE_ROOT,
-            header =
-                datasetWithHeader.header
-        )
-
-    OUTPUT.treeDot.writeText(dot)
-
-    ProcessBuilder(
-        "dot",
-        "-Tsvg",
-        OUTPUT.treeDot.absolutePath,
-        "-o",
-        OUTPUT.treeSvg.absolutePath
-    )
-        .redirectErrorStream(true)
-        .start()
-        .waitFor()
-
-    org.jetbrains.bio.qfarm.output.tree.colorTreeSvg(OUTPUT.treeSvg)  // bars by epoch, EPOCHS runs only
+    org.jetbrains.bio.qfarm.output.tree.writeTreeSvg(RULE_TREE_ROOT, datasetWithHeader.header, OUTPUT.treeDot, OUTPUT.treeSvg)
 
     exportAllRuleFormats(
         RULE_TREE_ROOT

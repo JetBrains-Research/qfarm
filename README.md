@@ -340,6 +340,9 @@ Name of the run. Results go to `results/<name>_<yyyyMMdd_HHmmss>/`; a `/` in the
 `--seed` (default: 42)  
 Seed for the random number generators. The evolutions run on several threads, so two runs with the same seed can still give slightly different trees.
 
+`--svg-max-nodes` (default: 2000)  
+`full_tree.dot` and `full_tree.svg` are drawn only when the tree has at most this many nodes (root included). Graphviz takes very long on large trees and the picture cannot be read anyway; above the limit both files are left out with a message, and all other outputs are written as usual. `0` = never draw, `-1` = always draw.
+
 ---
 
 ### Dataset columns
@@ -552,7 +555,8 @@ java -jar qfarm.jar search \
   --std-mutation 0.02 \
   --alpha-threshold 0.05 \
   --roc-comp c \
-  --rand-auc-cols 1000
+  --rand-auc-cols 1000 \
+  --svg-max-nodes 2000
 ```
 
 
@@ -665,6 +669,9 @@ Override maximum support during validation/reconstruction.
 `--spearman-threshold` (default: 0.2)  
 Threshold for smoothed Spearman distance validation during reconstruction.
 
+`--svg-max-nodes` (default: 2000)  
+As for `search`: no `full_tree.dot` / `full_tree.svg` for larger trees.
+
 All other hyperparameters and the stop, multimodality, row-score and duplicate settings of the original run are restored from the metadata line of `log.jsonl`. Settings that a log does not contain, or that no longer exist, are ignored and the current defaults are used, so logs of earlier versions are re-run with the current method. Results go to `results/validation_<original run name>_<timestamp>/`.
 
 ---
@@ -702,8 +709,8 @@ Both `search` and `validate` commands produce a full set of result files inside 
     ├── tree.jsonl                      (only for search)
     ├── representative_rules_table.tsv
     ├── log.jsonl
-    ├── full_tree.dot
-    ├── full_tree.svg
+    ├── full_tree.dot                   (trees up to --svg-max-nodes nodes)
+    ├── full_tree.svg                   (trees up to --svg-max-nodes nodes)
     └── front_plots/
 
 `check` is console-only and does not create a result directory.
@@ -733,7 +740,7 @@ Both `search` and `validate` commands produce a full set of result files inside 
   NDJSON log with detailed step-by-step execution (serves as input for validation procedure). The first line holds the hyperparameters and stop-criterion settings.
 
 - `full_tree.dot`  
-  GraphViz representation of the rule tree.
+  GraphViz representation of the rule tree (only for trees with at most `--svg-max-nodes` nodes, default 2000).
 
 - `full_tree.svg`  
   Rendered tree visualization (generated automatically if GraphViz is available). With online epochs the bars are coloured by epoch, with a legend under the title.

@@ -146,3 +146,42 @@ fun colorTreeSvg(svg: java.io.File, root: RuleTreeNode = RULE_TREE_ROOT) {
     }
     svg.writeText(lines.joinToString("\n", postfix = "\n"))
 }
+
+/** Number of nodes of the tree, root included. */
+fun countNodes(root: RuleTreeNode): Int {
+    var n = 0
+    val stack = ArrayDeque<RuleTreeNode>().apply { add(root) }
+    while (stack.isNotEmpty()) {
+        val node = stack.removeLast()
+        n++
+        stack.addAll(node.children)
+    }
+    return n
+}
+
+/**
+ * Writes [dotFile] from [toDOTFromTrie], draws [svgFile] with Graphviz and colours its bars ([colorTreeSvg]).
+ * Skipped (with a message) when the tree has more than [maxNodes] nodes (negative = no limit).
+ * Returns whether the picture was written.
+ */
+fun writeTreeSvg(
+    root: RuleTreeNode,
+    header: List<String>,
+    dotFile: java.io.File,
+    svgFile: java.io.File,
+    maxNodes: Int = org.jetbrains.bio.qfarm.params.outputParams.svgMaxNodes,
+): Boolean {
+    val n = countNodes(root)
+    if (maxNodes >= 0 && n > maxNodes) {
+        println("\nTree picture skipped: $n nodes > --svg-max-nodes $maxNodes (${dotFile.name} / ${svgFile.name} not written; " +
+                "all other outputs are complete)")
+        return false
+    }
+    dotFile.writeText(toDOTFromTrie(root, header = header))
+    ProcessBuilder("dot", "-Tsvg", dotFile.absolutePath, "-o", svgFile.absolutePath)
+        .redirectErrorStream(true)
+        .start()
+        .waitFor()
+    colorTreeSvg(svgFile, root)  // bars by epoch, EPOCHS runs only
+    return true
+}

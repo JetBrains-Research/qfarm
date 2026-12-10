@@ -1,5 +1,6 @@
 package org.jetbrains.bio.qfarm
 
+import org.jetbrains.bio.qfarm.params.outputParams
 import org.jetbrains.bio.qfarm.params.hp
 import com.github.ajalt.clikt.core.CliktCommand
 import com.github.ajalt.clikt.core.Context
@@ -447,6 +448,17 @@ class SearchCommand : CliktCommand(name = "search") {
         """.trimIndent()
     ).int()
 
+    private val svgMaxNodesOpt by option(
+        "--svg-max-nodes",
+        metavar = "COUNT",
+        help = """
+            Draw full_tree.dot / full_tree.svg only for trees with at most COUNT
+            nodes (Graphviz is very slow on large trees, and the picture cannot
+            be read anyway). 0 = never, -1 = always. All other outputs are
+            written for any size. Default: ${outputParams.svgMaxNodes}.
+        """.trimIndent()
+    ).int()
+
     override fun run() {
         // ===== VALIDATION =====
         val hasRange = rhsRangeArg != null
@@ -556,6 +568,8 @@ class SearchCommand : CliktCommand(name = "search") {
             cheapMaxEpochs = maxEpochsCheapOpt ?: multimodalityParams.cheapMaxEpochs,
             maxEpochs = maxEpochsOpt ?: multimodalityParams.maxEpochs
         )
+
+        outputParams = outputParams.copy(svgMaxNodes = svgMaxNodesOpt ?: outputParams.svgMaxNodes)
 
         dedupeParams = dedupeParams.copy(
             key = when (dedupeOpt) {

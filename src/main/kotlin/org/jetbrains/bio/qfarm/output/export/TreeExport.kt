@@ -123,12 +123,20 @@ fun writeTreeJsonl(root: RuleTreeNode, file: File, startedAt: Instant, runtimeSe
 
         line(metadata)
 
+        // node lines in depth-first order; built in parallel (the front metrics are the costly part), written in order
+        val nodes = ArrayList<RuleTreeNode>()
         fun visit(node: RuleTreeNode) {
-            val step = node.steps.lastOrNull()
-            if (node.additionAttrIndex != null && step != null) line(nodeJson(node, pathOf(node), step, nIdOf[node]))
+            if (node.additionAttrIndex != null && node.steps.isNotEmpty()) nodes += node
             node.children.forEach(::visit)
         }
         visit(root)
+        // in chunks, so that only a few hundred node lines (each with a full front) are held in memory at a time
+        for (chunk in nodes.chunked(256)) {
+            val encoded = chunk.parallelStream().map { node ->
+                Json.encodeToString(JsonObject.serializer(), nodeJson(node, pathOf(node), node.steps.last(), nIdOf[node]))
+            }.toList()
+            for (s in encoded) w.appendLine(s)
+        }
 
         line(buildJsonObject {
             put("type", "summary")
