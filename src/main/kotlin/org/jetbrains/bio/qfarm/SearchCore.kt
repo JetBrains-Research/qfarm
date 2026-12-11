@@ -11,6 +11,7 @@ import org.jetbrains.bio.qfarm.output.tree.RULE_TREE_ROOT
 import org.jetbrains.bio.qfarm.output.logs.RuleTreeJsonWriter
 import org.jetbrains.bio.qfarm.output.fronts.exportAllRuleFormats
 import org.jetbrains.bio.qfarm.output.tree.exportLeafRules
+import org.jetbrains.bio.qfarm.output.tree.renderTreeSvg
 import org.jetbrains.bio.qfarm.output.tree.toDOTFromTrie
 import org.jetbrains.bio.qfarm.params.BLUE
 import org.jetbrains.bio.qfarm.params.RESET
@@ -74,17 +75,6 @@ fun runSearch() {
     val dot = toDOTFromTrie(RULE_TREE_ROOT, header = datasetWithHeader.header)
     OUTPUT.treeDot.writeText(dot)
 
-    ProcessBuilder(
-        "dot",
-        "-Tsvg",
-        OUTPUT.treeDot.absolutePath,
-        "-o",
-        OUTPUT.treeSvg.absolutePath
-    )
-        .redirectErrorStream(true)
-        .start()
-        .waitFor()
-
     exportAllRuleFormats(RULE_TREE_ROOT)
 
     val elapsed = (System.nanoTime() - start) / 1_000_000_000.0
@@ -100,6 +90,9 @@ fun runSearch() {
     RULE_JSON_WRITER.close()
 
     StopCalibrationLog.close()
+
+    // Last, so that a missing or failing Graphviz cannot affect the other result files.
+    renderTreeSvg(OUTPUT.treeDot, OUTPUT.treeSvg)
 
     PROGRESS.runFinished()
 
