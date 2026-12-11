@@ -7,7 +7,7 @@ import java.time.format.DateTimeFormatter
 plugins {
     kotlin("jvm") version "1.9.24"
     kotlin("plugin.serialization") version "1.9.24"
-    id("com.github.johnrengelman.shadow") version "8.1.1"
+    id("com.gradleup.shadow") version "8.3.8"
     id("me.champeau.jmh") version "0.7.2"
 }
 
@@ -31,6 +31,8 @@ kotlin {
 
 dependencies {
     testImplementation(kotlin("test-junit5"))
+    // the JUnit launcher, declared explicitly (Gradle 9 no longer adds it); same version as the JUnit 5.10.1 platform above
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.10.1")
 
     implementation("io.jenetics:jenetics:7.2.0")
     implementation("io.jenetics:jenetics.ext:7.2.0")
@@ -107,9 +109,6 @@ tasks.test {
 
 val compileKotlin: KotlinCompile by tasks
 compileKotlin.compilerOptions {
-    freeCompilerArgs.set(
-        listOf("-XXLanguage:+BreakContinueInInlineLambdas")
-    )
     jvmTarget.set(JvmTarget.JVM_21)
 }
 

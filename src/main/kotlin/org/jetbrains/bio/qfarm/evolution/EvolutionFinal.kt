@@ -38,7 +38,6 @@ fun topRange(
         phase = phase
     )
 
-    val ph = phase.name
     val oracle = CountingKdTreeOracle.fromDataset(
         dataset = env.datasetWithHeader,
         attributes = attributes,
