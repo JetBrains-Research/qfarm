@@ -1,0 +1,10 @@
+{
+  "name": "qfarm",
+  "version": "0.1.0",
+  "description": "Mine and validate quantitative association rules with the QFARM engine (qfarm.jar), run locally with java.",
+  "author": {
+    "name": "JetBrains Research"
+  },
+  "repository": "https://github.com/JetBrains-Research/qfarm",
+  "license": "MIT"
+}
