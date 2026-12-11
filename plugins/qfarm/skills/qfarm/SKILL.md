@@ -11,14 +11,16 @@ significantly improve on their parent. Everything runs locally; no data leaves t
 
 ## 1. Get the jar
 
-Needs a **JDK 21+** (a JRE lacks the `jdk.random` module, so every search fails). `graphviz` (`dot`)
-is optional; it is only used for `full_tree.svg`.
+Needs **Java 21 or newer**. A plain JRE is enough; a full JDK is not required. Older Java fails at
+startup with `LinkageError` / `UnsupportedClassVersionError`. (Builds up to 0.1.23 crashed on JREs
+without the `jdk.random` module; 0.1.25 falls back to another generator.) `graphviz` (`dot`) is
+optional; it is only used for `full_tree.svg`.
 
 ```bash
 mkdir -p ~/.qfarm && cd ~/.qfarm
 curl -fL -o qfarm.jar \
-  "https://teamcity.jetbrains.com/guestAuth/app/rest/builds/buildType:BioLabs_QFarm,number:23/artifacts/content/qfarm-0.1.23.jar"
-shasum -a 256 qfarm.jar   # 0.1.23: 6702cbd1936814bb9882313e8f2887bfd7edefa83961f05bf1e4c646d2f31b92
+  "https://teamcity.jetbrains.com/guestAuth/app/rest/builds/buildType:BioLabs_QFarm,number:25/artifacts/content/qfarm-0.1.25.jar"
+shasum -a 256 qfarm.jar   # 0.1.25: 0b7b6382746639ca3a42d6fcb3c36e931411f75bf0d29fc5b5067cbe851b607c
 # Wrapper script. The locale flags stop the text reports printing 0,95 for 0.95.
 printf '#!/bin/sh\nexec java -Duser.language=en -Duser.country=US $QFARM_JAVA_OPTS -jar "$HOME/.qfarm/qfarm.jar" "$@"\n' > qfarm
 chmod +x qfarm
@@ -26,7 +28,8 @@ chmod +x qfarm
 
 To get a newer build, find the latest build number and artifact name, then use them in the URL above:
 `curl -s -H 'Accept: application/json' 'https://teamcity.jetbrains.com/guestAuth/app/rest/builds/buildType:BioLabs_QFarm,status:SUCCESS,count:1?fields=number,artifacts(file(name))'`.
-These instructions were verified on 0.1.23. On a newer build, check `java -jar qfarm.jar search --help`.
+These instructions were verified on 0.1.23, and the `check` → `search` → `validate` workflow was
+re-checked on 0.1.25. On a newer build, check `java -jar qfarm.jar search --help`.
 
 ## 2. Run it
 
