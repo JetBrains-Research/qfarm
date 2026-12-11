@@ -41,10 +41,17 @@ private fun pathOf(node: RuleTreeNode): List<Int> =
  * Writes the retained rule tree as JSON Lines, like log.jsonl: one "metadata" line,
  * one "node" line per retained node (with the full Pareto front), one "summary" line.
  */
-fun writeTreeJsonl(root: RuleTreeNode, file: File, startedAt: Instant, runtimeSeconds: Double) {
+fun writeTreeJsonl(
+    root: RuleTreeNode,
+    file: File,
+    startedAt: Instant,
+    runtimeSeconds: Double,
+    /** Row ids of the nodes, as in final_rules_table.csv (second value of [buildExportRows]). */
+    idToNode: Map<Int, RuleTreeNode>
+) {
     val labels = datasetWithHeader.labels
     val nPos = labels.count { it == 1 }
-    val nIdOf = buildExportRows(root, columnNames).second.entries.associate { (id, n) -> n to id }
+    val nIdOf = idToNode.entries.associate { (id, n) -> n to id }
     val dataPath = hp.dataPath
 
     val metadata = buildJsonObject {

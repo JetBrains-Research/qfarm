@@ -2,13 +2,11 @@ package org.jetbrains.bio.qfarm.core
 
 import io.jenetics.Genotype
 import io.jenetics.util.ISeq
-import org.jetbrains.bio.qfarm.evolution.IndexPool
 import org.jetbrains.bio.qfarm.evolution.RuleInitConfig
 
 fun normalizeSeedGenotype(
     genotype: Genotype<AttributeGene>,
-    cfg: RuleInitConfig,
-    indexPool: IndexPool
+    cfg: RuleInitConfig
 ): Genotype<AttributeGene> {
     val oldLhs = genotype[0] as RuleSideChromosome
     val byAttr = mutableMapOf<Int, AttributeGene>()
@@ -46,8 +44,7 @@ fun normalizeSeedGenotype(
     return Genotype.of(
         RuleSideChromosome(
             ISeq.of(genes),
-            cfg,
-            indexPool
+            cfg
         )
     )
 }

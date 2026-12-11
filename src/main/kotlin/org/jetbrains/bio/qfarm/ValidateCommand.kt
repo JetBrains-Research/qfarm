@@ -20,9 +20,9 @@ class ValidateCommand : CliktCommand(name = "validate") {
         the supplied JSONL log. Validation-specific options may override
         selected values.
 
-        The Spearman threshold is not restored from the JSONL log. If it is
-        not provided through the CLI, the default value from HyperParameters
-        is used.
+        The Spearman threshold is stored in the JSONL log but deliberately
+        not restored: if it is not given with --spearman-threshold, the
+        current default is used.
     """.trimIndent()
 
     override fun commandHelpEpilog(context: Context): String = """
@@ -61,7 +61,7 @@ class ValidateCommand : CliktCommand(name = "validate") {
         metavar = "LONG",
         help = """
         Seed controlling all random number generation.
-        Default: ${hp.seed}.
+        Default: the seed of the original run (stored in the JSONL log).
     """.trimIndent()
     ).long()
 
@@ -90,6 +90,7 @@ class ValidateCommand : CliktCommand(name = "validate") {
             Smoothed Spearman-distance threshold used during the final
             comparison with rules from the previous run. Rules exceeding
             this threshold are filtered from the final validation results.
+            The value stored in the JSONL log is not used.
             Default: ${hp.spearmanThreshold}.
         """.trimIndent()
     ).double()
@@ -118,8 +119,8 @@ class ValidateCommand : CliktCommand(name = "validate") {
 
         val hpFromJson = metadata.hyperparameters
 
-        // Spearman threshold is not stored in the JSON metadata.
-        // Preserve the current default before replacing the global hp object.
+        // The Spearman threshold of the original run is stored (hyperparameters.spearmanThreshold) but deliberately
+        // not restored: keep the current default unless --spearman-threshold is given.
         val defaultSpearmanThreshold = hp.spearmanThreshold
 
         hp = hpFromJson.copy(

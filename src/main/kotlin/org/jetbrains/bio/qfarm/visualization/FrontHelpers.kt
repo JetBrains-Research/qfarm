@@ -58,7 +58,9 @@ fun attrsToFileName(attrs: List<Int>): String {
 fun saveCombinedHtmlHorizontal(
     pfUrl: String,
     rocUrl: String,
-    filename: String
+    filename: String,
+    /** Heading of the right panel: the ROC curves, or the random-AUC histogram at depth 1. */
+    secondTitle: String = "ROC Curves"
 ): String? {
     // currently brute-force solution: change File().name to relativizing the path if structure changes!!!
     fun iframeSrc(url: String): String {
@@ -86,7 +88,7 @@ fun saveCombinedHtmlHorizontal(
                     </div>
                     
                     <div style="flex:1; padding:10px;">
-                        <h3 style="text-align:center;">ROC Curves</h3>
+                        <h3 style="text-align:center;">$secondTitle</h3>
                         <iframe src="${iframeSrc(rocUrl)}" width="100%" height="90%" style="border:none;"></iframe>
                     </div>
                 

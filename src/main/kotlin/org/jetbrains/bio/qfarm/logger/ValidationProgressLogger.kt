@@ -516,19 +516,19 @@ class ValidationProgressLogger(
 
         println(
             "Elapsed     : ${
-                formatSeconds(elapsed)
+                formatClock(elapsed)
             }"
         )
 
         println(
             "Time left   : $YELLOW${
-                formatSeconds(remaining)
+                formatClock(remaining)
             }$RESET"
         )
 
         println(
             "Est. total  : ${
-                formatSeconds(
+                formatClock(
                     elapsed + remaining
                 )
             }"
@@ -554,7 +554,7 @@ class ValidationProgressLogger(
 
                 println(
                     "Random ETA  : ${
-                        formatSeconds(
+                        formatClock(
                             remainingRandomAucSeconds()
                         )
                     }"
@@ -698,47 +698,5 @@ class ValidationProgressLogger(
                 System.nanoTime() -
                         stageStartNano
                 ) / 1_000_000_000.0
-    }
-
-    private fun formatSeconds(
-        seconds: Double
-    ): String {
-        if (
-            !seconds.isFinite() ||
-            seconds < 0.0
-        ) {
-            return "--:--:--"
-        }
-
-        val rounded =
-            seconds.toLong()
-
-        val hours =
-            rounded / 3600
-
-        val minutes =
-            (rounded % 3600) / 60
-
-        val remainingSeconds =
-            rounded % 60
-
-        return "%02d:%02d:%02d".format(
-            hours,
-            minutes,
-            remainingSeconds
-        )
-    }
-
-    private fun formatPreciseSeconds(
-        seconds: Double
-    ): String {
-        if (
-            !seconds.isFinite() ||
-            seconds < 0.0
-        ) {
-            return "--"
-        }
-
-        return "%.3f s".format(seconds)
     }
 }

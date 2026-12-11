@@ -2,14 +2,12 @@ package org.jetbrains.bio.qfarm.core
 
 import io.jenetics.Chromosome
 import io.jenetics.util.ISeq
-import io.jenetics.util.RandomRegistry
-import org.jetbrains.bio.qfarm.evolution.IndexPool
 import org.jetbrains.bio.qfarm.evolution.RuleInitConfig
 
+/** The rule's left-hand side: one gene per attribute of [RuleInitConfig.fixedAttributes]. */
 class RuleSideChromosome(
     private val genes: ISeq<AttributeGene>,
-    private val cfg: RuleInitConfig,
-    private val indexPool: IndexPool
+    private val cfg: RuleInitConfig
 ) : Chromosome<AttributeGene> {
 
     override fun gene(): AttributeGene = genes[0]
@@ -30,37 +28,20 @@ class RuleSideChromosome(
     }
 
     override fun newInstance(): Chromosome<AttributeGene> =
-        of(cfg, indexPool)
+        of(cfg)
 
     override fun newInstance(genes: ISeq<AttributeGene>): Chromosome<AttributeGene> =
-        RuleSideChromosome(genes, cfg, indexPool)
+        RuleSideChromosome(genes, cfg)
 
     companion object {
-        fun of(cfg: RuleInitConfig, indexPool: IndexPool): RuleSideChromosome {
+        /** A random rule: one random gene per fixed attribute. */
+        fun of(cfg: RuleInitConfig): RuleSideChromosome {
 
             val fixedIndices = cfg.fixedAttributes.toSet()
 
-            val searchSet = cfg.searchAttributes
-                .filter { it != cfg.rightAttrIndex }
-                .filter { it !in fixedIndices }
-
             val genes = mutableListOf<AttributeGene>()
 
-            // Always include fixed attributes
             for (idx in fixedIndices) {
-                val min = cfg.bounds[idx][0]
-                val max = cfg.bounds[idx][1]
-                genes += AttributeGene.of(idx, min, max, cfg)
-            }
-
-            // Pick ONE search attribute
-            if (searchSet.isNotEmpty()) {
-                val rand = RandomRegistry.random()
-
-                val idx =
-                    indexPool.takeRandom(1).firstOrNull()
-                        ?: searchSet[rand.nextInt(searchSet.size)]
-
                 val min = cfg.bounds[idx][0]
                 val max = cfg.bounds[idx][1]
                 genes += AttributeGene.of(idx, min, max, cfg)
@@ -70,7 +51,7 @@ class RuleSideChromosome(
                 "Antecedent chromosome would be empty"
             }
 
-            return RuleSideChromosome(ISeq.of(genes), cfg, indexPool)
+            return RuleSideChromosome(ISeq.of(genes), cfg)
         }
     }
 

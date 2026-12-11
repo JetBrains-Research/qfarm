@@ -50,7 +50,8 @@ fun writeTxtLight(rows: List<ExportRuleRow>, file: File) {
         val header = buildString {
             append(pad("Tree", treeWidth))
 
-            append(center("DeLong p-val", pValueWidth))
+            // depth 1: random-AUC baseline p-value (Bonferroni-adjusted); deeper: one-sided DeLong p-value
+            append(center("p-value", pValueWidth))
             append(" ".repeat(columnGap))
 
             append(pad("AUC", aucWidth))
@@ -60,7 +61,7 @@ fun writeTxtLight(rows: List<ExportRuleRow>, file: File) {
         }
 
         w.appendLine(header)
-        w.appendLine("-".repeat(117))
+        w.appendLine("-".repeat(header.length))
 
         roots.forEachIndexed { index, root ->
 
@@ -171,7 +172,7 @@ fun writeTreeRow(
     val line = buildString {
         append(pad(treeLabel, treeWidth))
 
-        // Center the p-value underneath "DeLong p-val".
+        // Center the p-value underneath "p-value".
         append(center(formatP(row.pValue), pValueWidth))
         append(" ".repeat(columnGap))
 

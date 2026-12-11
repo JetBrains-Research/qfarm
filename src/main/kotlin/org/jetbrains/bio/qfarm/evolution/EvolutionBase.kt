@@ -19,7 +19,6 @@ import org.jetbrains.bio.qfarm.core.PercentileAttributeMutator
 import org.jetbrains.bio.qfarm.core.RuleSideChromosome
 import org.jetbrains.bio.qfarm.core.SupportThresholdConstraint
 import org.jetbrains.bio.qfarm.core.createGenotypeFactory
-import org.jetbrains.bio.qfarm.core.createIndexPool
 import org.jetbrains.bio.qfarm.core.normalizeSeedGenotype
 import org.jetbrains.bio.qfarm.evaluation.CountingKdTreeOracle
 import org.jetbrains.bio.qfarm.evaluation.evaluateRule
@@ -70,7 +69,7 @@ private class EpochOutcome(
 )
 
 /**
- * Run one NSGA-II evolution using only `searchAttributes` as LHS candidates.
+ * Run one NSGA-II evolution of rules on [fixedAttributes] (every rule uses all of them).
  * Genotype = one RuleSideChromosome (LHS). RHS is handled by evaluation as before.
  *
  * `generationCount` is the maximum number of generations; the stop criterion usually ends the evolution
@@ -83,7 +82,6 @@ private class EpochOutcome(
  */
 fun runEvolution(
     fixedAttributes: List<Int>,
-    searchAttributes: List<Int> = listOf(),
     popSize: Int = hp.popSizeCheap,
     generationCount: Int = hp.maxGenCheap,
     parentFront: ISeq<Phenotype<AttributeGene, Vec<DoubleArray>>>? = ISeq.of(),
@@ -103,12 +101,10 @@ fun runEvolution(
             rightAttrIndex = env.rightAttrIndex,
             bounds = env.bounds,
             percentile = env.percentileProvider,
-            fixedAttributes = fixedAttributes,
-            searchAttributes = searchAttributes
+            fixedAttributes = fixedAttributes
         )
 
-        val indexPool = createIndexPool(cfg)
-        val genotypeFactory = createGenotypeFactory(cfg, indexPool)
+        val genotypeFactory = createGenotypeFactory(cfg)
 
         // weighted = epochs 2+: fitness = (weighted support, weighted confidence), see CountingKdTreeOracle.setPositiveWeights
         fun buildEngine(weighted: Boolean): Engine<AttributeGene, Vec<DoubleArray>> {
@@ -148,8 +144,7 @@ fun runEvolution(
         val initGenotypes = parentFront?.map {
             normalizeSeedGenotype(
                 genotype = it.genotype(),
-                cfg = cfg,
-                indexPool = indexPool
+                cfg = cfg
             )
         }
 
@@ -180,7 +175,6 @@ fun runEvolution(
             // Engine time of every generation, including the one on which the criterion fires
             // (the stream does not emit that one, so it is counted in the predicate).
             var evolveNanos = 0L
-            val ph = phase.name
             val lastEmitted = s
                 .limit(Predicate { result ->
                     evolveNanos += result.durations().evolveDuration().toNanos()
@@ -199,15 +193,13 @@ fun runEvolution(
         val firstFront = ISeq.of(paretoFrontOf(last.population()))
 
         val out = runEpochs(
-            ph = phase.name,
             mm = if (phase == EvolutionPhase.CHEAP) multimodality.copy(maxEpochs = multimodality.cheapMaxEpochs) else multimodality,
             env = env,
             oracle = oracle,
             cfg = cfg,
-            indexPool = indexPool,
             genotypeFactory = genotypeFactory,
             popSize = popSize,
-            attributes = fixedAttributes + searchAttributes,
+            attributes = fixedAttributes,
             firstFront = firstFront,
             firstLast = last,
             buildEngine = { weighted -> buildEngine(weighted) },
@@ -246,12 +238,10 @@ private class EpochsOutcome(
  * RandomRegistry scope, so shuffles and seeds use the evolution's own random generator.
  */
 private fun runEpochs(
-    ph: String,
     mm: MultimodalityParams,
     env: EvolutionEnvironment,
     oracle: CountingKdTreeOracle,
     cfg: RuleInitConfig,
-    indexPool: IndexPool,
     genotypeFactory: Factory<Genotype<AttributeGene>>,
     popSize: Int,
     attributes: List<Int>,
@@ -324,7 +314,7 @@ private fun runEpochs(
             if (nSeeds > 0 && result.box != null) {
                 val ranks = Pareto.rank(ISeq.of(population.map { it.fitness() }.asList())) { a, b -> a.dominance(b) }
                 val worst = genotypes.indices.sortedByDescending { ranks[it] }.take(nSeeds)
-                for (i in worst) genotypes[i] = seedGenotype(result.box, cfg, indexPool, genotypeFactory, random)
+                for (i in worst) genotypes[i] = seedGenotype(result.box, cfg, genotypeFactory, random)
             }
             val outcome = runStream(buildEngine(true).stream(EvolutionInit.of(ISeq.of(genotypes), generation + 1)))
             extraEvolveNanos += outcome.evolveNanos
@@ -376,7 +366,6 @@ private fun runEpochs(
 private fun seedGenotype(
     box: List<Pair<Double, Double>>,
     cfg: RuleInitConfig,
-    indexPool: IndexPool,
     genotypeFactory: Factory<Genotype<AttributeGene>>,
     random: RandomGenerator
 ): Genotype<AttributeGene> {
@@ -401,7 +390,7 @@ private fun seedGenotype(
         if (!gene.isValid()) return genotypeFactory.newInstance()
         genes += gene
     }
-    val chromosome = RuleSideChromosome(ISeq.of(genes), cfg, indexPool)
+    val chromosome = RuleSideChromosome(ISeq.of(genes), cfg)
     return if (chromosome.isValid()) Genotype.of(chromosome) else genotypeFactory.newInstance()
 }
 

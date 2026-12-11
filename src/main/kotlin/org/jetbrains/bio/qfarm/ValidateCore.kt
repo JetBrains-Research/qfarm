@@ -2,6 +2,7 @@ package org.jetbrains.bio.qfarm
 
 import org.jetbrains.bio.qfarm.evaluation.random.generateAnalyticalRandomAucBaseline
 import org.jetbrains.bio.qfarm.evolution.validate.reevaluateTree
+import org.jetbrains.bio.qfarm.logger.InitialRuntimeEstimator
 import org.jetbrains.bio.qfarm.logger.ValidationProgressLogger
 import org.jetbrains.bio.qfarm.output.OutputManager
 import org.jetbrains.bio.qfarm.output.fronts.buildExportRows
@@ -62,14 +63,22 @@ fun runValidation(
             randomBaselineColumns =
                 hp.randomAucBaselineColumns,
 
+            // first estimates (until rules have been timed), as in search
             initialEvolutionSeconds =
-                2.0,
+                InitialRuntimeEstimator.fullEvolutionSeconds(
+                    datasetRows = datasetWithHeader.labels.size,
+                    population = hp.popSizeFull,
+                    generations = hp.maxGenFull
+                ),
 
             initialValidationSeconds =
                 0.1,
 
             initialRandomAucSeconds =
-                3.0,
+                InitialRuntimeEstimator.randomAucSeconds(
+                    datasetRows = datasetWithHeader.labels.size,
+                    randomAucColumns = hp.randomAucBaselineColumns
+                ),
 
             initialFinalizationSeconds =
                 1.0
@@ -109,15 +118,13 @@ fun runValidation(
 
     val treeDotWritten = writeTreeDot(RULE_TREE_ROOT, datasetWithHeader.header, OUTPUT.treeDot, OUTPUT.treeSvg)
 
-    exportAllRuleFormats(
-        RULE_TREE_ROOT
-    )
-
     val (rows, idToNode) =
         buildExportRows(
             RULE_TREE_ROOT,
             columnNames
         )
+
+    exportAllRuleFormats(rows)
 
     writeTxtValidated(
         rows =

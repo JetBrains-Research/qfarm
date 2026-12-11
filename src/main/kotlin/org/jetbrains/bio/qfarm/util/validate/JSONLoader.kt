@@ -8,6 +8,9 @@ import org.jetbrains.bio.qfarm.output.logs.RuleTreeRow
 import org.jetbrains.bio.qfarm.output.logs.RunMetadata
 import java.io.File
 
+private fun parseInstantOrNull(s: String): java.time.Instant? =
+    try { java.time.Instant.parse(s) } catch (_: java.time.format.DateTimeParseException) { null }
+
 data class LoadedRulesFile(
     val metadata: RunMetadata,
     val rules: List<RuleTreeRow>
@@ -61,10 +64,12 @@ fun loadRulesJson(path: String): LoadedRulesFile {
         "No rules found in JSONL file"
     }
 
-    // Ensure stable order (important for replay)
+    // Replay order: by depth (a parent always before its children), then by creation time. createdAt is compared
+    // as an Instant: Instant.toString drops trailing zeros ("...:05.1Z" vs "...:05.12Z"), so the strings do not sort
+    // in time order. The sort is stable, so equal or unreadable times keep the file order.
     val sortedRules = rules.sortedWith(
         compareBy<RuleTreeRow> { it.depth }
-            .thenBy { it.createdAt }
+            .thenBy { parseInstantOrNull(it.createdAt) ?: java.time.Instant.MIN }
     )
 
     return LoadedRulesFile(

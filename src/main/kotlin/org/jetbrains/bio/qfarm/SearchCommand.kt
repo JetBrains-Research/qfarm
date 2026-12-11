@@ -607,6 +607,7 @@ class SearchCommand : CliktCommand(name = "search") {
             rhsRange = rhsRange,
             rhsPercentiles = rhsPercentiles
         )
+        initSearchProgress()
 
         runSearch()
     }

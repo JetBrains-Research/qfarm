@@ -1,12 +1,9 @@
 package org.jetbrains.bio.qfarm.output.fronts
 
 import org.jetbrains.bio.qfarm.OUTPUT
-import org.jetbrains.bio.qfarm.columnNames
-import org.jetbrains.bio.qfarm.output.tree.RuleTreeNode
 
-fun exportAllRuleFormats(root: RuleTreeNode) {
-    val (rows, _) = buildExportRows(root, columnNames)
-
+/** final_rules_table.csv and final_rules_summary.txt from the rows of [buildExportRows]. */
+fun exportAllRuleFormats(rows: List<ExportRuleRow>) {
     writeCsv(rows, OUTPUT.rulesTreeCsv)
     writeTxtLight(rows, OUTPUT.rulesTreeTxt)
 }

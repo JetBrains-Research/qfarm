@@ -716,7 +716,7 @@ Override minimum support during validation/reconstruction.
 Override maximum support during validation/reconstruction.
 
 `--spearman-threshold` (default: 0.2)  
-Threshold for smoothed Spearman distance validation during reconstruction.
+Threshold for smoothed Spearman distance validation during reconstruction. The value stored in the original run's `log.jsonl` is not used.
 
 `--svg-max-nodes` (default: 2000)  
 As for `search`: no `full_tree.dot` / `full_tree.svg` for larger trees.
@@ -788,7 +788,7 @@ Both `search` and `validate` commands produce a full set of result files inside 
   - Comparison with previous run (for DIST failures)
 
 - `final_rules_summary.txt`  
-  Summary of discovered fronts (attribute combinations), with a coverage bar per attribute. The bars are coloured by epoch (ANSI codes, with a legend at the top; see Multimodality).
+  Summary of discovered fronts (attribute combinations), with a coverage bar per attribute. The bars are coloured by epoch (ANSI codes, with a legend at the top; see Multimodality). The `p-value` column is the random-AUC baseline p-value (adjusted for the number of depth-1 tests) at depth 1 and the one-sided DeLong p-value against the parent below.
 
 - `final_rules_table.csv`  
   Tabular export of fronts (attribute combinations) and their metrics. The `plots` column carries the same coloured bars.
@@ -916,7 +916,7 @@ Sources are in `src/main/kotlin/org/jetbrains/bio/qfarm/`:
                            weights (selection/), duplicate rules (dedupe/)
     evaluation/            k-d tree rule counting, metrics, random-AUC baseline
     statistics/delong/     DeLong test
-    compare/               label comparison used by validate (smoothed Spearman, KS)
+    compare/               label comparison used by validate (smoothed Spearman)
     output/                result files: fronts, logs, tree, tree.jsonl export
     visualization/         Pareto-front and ROC plots
     analyze/               the analyze command

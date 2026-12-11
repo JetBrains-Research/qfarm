@@ -116,28 +116,12 @@ fun recordStep(
     }
 
     // ------------------------------------------------------------
-    // 1) Compute metrics
+    // 1) Compute metrics (the same meta the prerendered plots got)
     // ------------------------------------------------------------
-    val deltaArea = meta["improvement"]?.toString()?.toDoubleOrNull() ?: 0.0
-
-    val parentTotal =
-        prefixNode.steps.lastOrNull()
-            ?.meta
-            ?.get("totalArea")
-            ?.toString()
-            ?.toDoubleOrNull()
-            ?: 0.0
-
-    val totalArea = parentTotal + deltaArea
+    val enrichedMeta = enrichMeta(prefixNode, meta)
+    val deltaArea = enrichedMeta["deltaArea"] as Double
+    val totalArea = enrichedMeta["totalArea"] as Double
     val deLong = meta["deLong"] as? DeLongResult
-
-    val enrichedMeta = meta + mapOf(
-        "deltaArea" to deltaArea,
-        "totalArea" to totalArea,
-        "pValue" to (deLong?.pOneSided
-            ?: meta["randomAucAdjustedP"]),
-        "auc" to (deLong?.auc2 ?: meta["auc"])
-    )
 
     // ------------------------------------------------------------
     // 2) Render using explicit parent if provided,
@@ -149,16 +133,12 @@ fun recordStep(
                 .dropLast(1)
                 .lastOrNull()
 
-    val title =
-        "Front shift: ${readLHS(prefix + addition)}\n" +
-                "Δ area = ${"%.4f".format(deltaArea)}"
-
     val rendered = if (prerendered != null) prerendered.plots else renderFrontPlots(
         parentScoredFront = parentFront,
         childScoredFront = scoredFront,
         attrs = prefix + addition,
         deLong = deLong,
-        title = title,
+        title = stepTitle(prefix, addition, deltaArea),
         meta = enrichedMeta
     )
 

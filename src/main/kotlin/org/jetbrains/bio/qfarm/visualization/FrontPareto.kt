@@ -2,7 +2,6 @@ package org.jetbrains.bio.qfarm.visualization
 
 import org.jetbrains.bio.qfarm.columnNames
 import org.jetbrains.bio.qfarm.util.DatasetWithHeader
-import org.jetbrains.bio.qfarm.evaluation.random.MedianFront
 import org.jetbrains.bio.qfarm.evaluation.fronts.PFSeries
 import org.jetbrains.bio.qfarm.util.compactRuleString
 import org.jetbrains.bio.qfarm.datasetWithHeader
@@ -71,17 +70,6 @@ fun buildParetoFrontPlotCombined(
         }.sortedBy { it.x }
     }
 
-    fun datasetForSeries(
-        s: PFSeries,
-        defaultDataset: DatasetWithHeader
-    ): DatasetWithHeader {
-        return if (s.name.equals("Median", ignoreCase = true)) {
-            MedianFront.datasetWithHeader
-        } else {
-            defaultDataset
-        }
-    }
-
     val (breaks, palette) = buildPalette(seriesList.map { it.name })
 
     // online epochs: marker shape by epoch (circle 1, triangle 2, square 3, diamond 4) and the epoch in the tooltip
@@ -117,12 +105,8 @@ fun buildParetoFrontPlotCombined(
     val parentSeries = seriesList.find { it.name.equals("Parent", ignoreCase = true) }
     val childSeries  = seriesList.firstOrNull { !it.name.equals("Parent", ignoreCase = true) }
     if (parentSeries != null && childSeries != null) {
-        val pDataset = datasetForSeries(parentSeries, dataset)
-
-        val cDataset = datasetForSeries(childSeries, dataset)
-
-        val pPts = extractSortedPoints(parentSeries, pDataset)
-        val cPts = extractSortedPoints(childSeries, cDataset)
+        val pPts = extractSortedPoints(parentSeries, dataset)
+        val cPts = extractSortedPoints(childSeries, dataset)
 
         val px = pPts.map { it.x }
         val py = pPts.map { it.y }
@@ -210,9 +194,7 @@ fun buildParetoFrontPlotCombined(
     // ---------------- Series: lines + points ----------------
 
     seriesList.forEachIndexed { _, s ->
-        val sDataset = datasetForSeries(s, dataset)
-
-        val pts = extractSortedPoints(s, sDataset)
+        val pts = extractSortedPoints(s, dataset)
         val n = pts.size
         if (n == 0) return@forEachIndexed
 

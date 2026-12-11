@@ -8,6 +8,9 @@ const val CYAN = "\u001B[36m\u001B[1m"
 const val PURPLE = "\u001B[35m"
 const val GREEN  = "\u001B[32m"
 
+/** A column with at most this many distinct values is treated as discrete (search, validate and check). */
+const val DISCRETE_MAX_DISTINCT = 16
+
 enum class RocComparisonMode {
     CHILD,
     CHILD_PLUS_PARENT,

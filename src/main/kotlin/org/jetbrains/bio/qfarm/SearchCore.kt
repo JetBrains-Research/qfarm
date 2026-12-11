@@ -8,6 +8,7 @@ import org.jetbrains.bio.qfarm.output.export.writeTreeJsonl
 import org.jetbrains.bio.qfarm.output.logs.RHS
 import org.jetbrains.bio.qfarm.output.tree.RULE_TREE_ROOT
 import org.jetbrains.bio.qfarm.output.logs.RuleTreeJsonWriter
+import org.jetbrains.bio.qfarm.output.fronts.buildExportRows
 import org.jetbrains.bio.qfarm.output.fronts.exportAllRuleFormats
 import org.jetbrains.bio.qfarm.output.tree.exportLeafRules
 import org.jetbrains.bio.qfarm.output.tree.drawTreeSvg
@@ -72,12 +73,14 @@ fun runSearch() {
 
     val treeDotWritten = writeTreeDot(RULE_TREE_ROOT, datasetWithHeader.header, OUTPUT.treeDot, OUTPUT.treeSvg)
 
-    exportAllRuleFormats(RULE_TREE_ROOT)
+    // node ids and rows once, for final_rules_table.csv, final_rules_summary.txt and tree.jsonl
+    val (exportRows, idToNode) = buildExportRows(RULE_TREE_ROOT, columnNames)
+    exportAllRuleFormats(exportRows)
 
     val elapsed = (System.nanoTime() - start) / 1_000_000_000.0
     println("\nTOTAL RUNTIME: $elapsed s")
 
-    writeTreeJsonl(RULE_TREE_ROOT, OUTPUT.treeJsonl, startedAt, elapsed)
+    writeTreeJsonl(RULE_TREE_ROOT, OUTPUT.treeJsonl, startedAt, elapsed, idToNode)
 
     RULE_JSON_WRITER.writeSummary(
         runtimeSeconds = elapsed,

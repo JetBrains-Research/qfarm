@@ -231,7 +231,7 @@ class CheckCommand : CliktCommand(name = "check") {
         val discreteInfo =
             detectDiscreteColumns(
                 sortedColumns = sortedColumns,
-                maxDistinct = 16
+                maxDistinct = org.jetbrains.bio.qfarm.params.DISCRETE_MAX_DISTINCT
             )
 
         // -------------------------------------------------------------

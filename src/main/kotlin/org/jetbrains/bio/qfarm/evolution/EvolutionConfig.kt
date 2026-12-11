@@ -3,7 +3,6 @@ package org.jetbrains.bio.qfarm.evolution
 import io.jenetics.Phenotype
 import io.jenetics.ext.moea.Vec
 import io.jenetics.util.ISeq
-import io.jenetics.util.RandomRegistry
 import org.jetbrains.bio.qfarm.core.AttributeGene
 import org.jetbrains.bio.qfarm.util.DatasetWithHeader
 import org.jetbrains.bio.qfarm.util.DiscreteColumnInfo
@@ -93,11 +92,7 @@ data class RuleInitConfig(
     val percentile: PercentileProvider,
 
     // Fixed attributes: (index) — these are always present & will mutate
-    val fixedAttributes: List<Int> = emptyList(),
-
-    // Explicit list of attribute indices to search among for the “additional” attribute
-    // If empty, chromosome will use only the fixed attributes.
-    val searchAttributes: List<Int> = emptyList()
+    val fixedAttributes: List<Int> = emptyList()
 )
 
 class SortedColumnsPercentileProvider(
@@ -127,28 +122,5 @@ class SortedColumnsPercentileProvider(
         val a = col[lo]
         val b = col[hi]
         return a + (b - a) * w
-    }
-}
-
-class IndexPool(indices: Set<Int>) {
-    val all: List<Int> = indices.sorted()
-    private val remaining = all.toMutableList()
-
-    @Synchronized
-    fun takeRandom(n: Int = all.size): List<Int> {
-        if (all.isEmpty() || n <= 0) return emptyList()
-        if (remaining.size < n) {
-            remaining.clear()
-            remaining.addAll(all)
-        }
-
-        val rand = RandomRegistry.random()
-        val selected = mutableListOf<Int>()
-
-        repeat(n.coerceAtMost(remaining.size)) {
-            val idx = rand.nextInt(remaining.size)
-            selected += remaining.removeAt(idx)
-        }
-        return selected
     }
 }

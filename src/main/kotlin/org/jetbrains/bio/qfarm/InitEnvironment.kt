@@ -66,7 +66,7 @@ fun initEnvironment(
     sortedColumns = computeSortedColumns(datasetWithHeader.data)
     discreteInfo = detectDiscreteColumns(
         sortedColumns = sortedColumns,
-        maxDistinct = 16
+        maxDistinct = org.jetbrains.bio.qfarm.params.DISCRETE_MAX_DISTINCT
     )
     bounds = computeBoundsFromSorted(sortedColumns)
     percentileProvider = SortedColumnsPercentileProvider(sortedColumns)
@@ -90,12 +90,8 @@ fun initEnvironment(
             require(lo <= hi) { "--rhs-range-percentile lower must be <= upper" }
             lo to hi
         }
-        else -> {
-            // fallback to hp.lowRight / hp.upRight as percentiles, if you want
-            val lo = percentileProvider.value(rightAttrIndex, hp.lowRight)
-            val hi = percentileProvider.value(rightAttrIndex, hp.upRight)
-            lo to hi
-        }
+        // search requires one of the two options and validate always passes rhsRange
+        else -> error("initEnvironment needs rhsRange or rhsPercentiles")
     }
 
     println("RANGE: $rhsLo to $rhsHi")
@@ -110,6 +106,7 @@ fun initEnvironment(
         percentile = percentileProvider
     )
 
+    // display only (summaries print "[lo%, hi%]"): unlike the rule genes, pLeft / pRight are on 0-100 here
     rightGene = AttributeGene(
         attributeIndex = rightAttrIndex,
         lowerBound = rhsLo,
@@ -141,6 +138,19 @@ fun initEnvironment(
         rightAttrIndex = rightAttrIndex
     )
 
+    val discreteNames = columnNames.indices
+        .filter { discreteInfo.isDiscrete[it] }
+        .map { columnNames[it] to discreteInfo.values[it]!!.contentToString() }
+
+    println("Discrete columns detected:")
+    discreteNames.forEach { (name, values) ->
+        println("  - $name: $values")
+    }
+
+}
+
+/** The search progress logger (search only; validate has its own [ValidationProgressLogger]). */
+fun initSearchProgress() {
     val searchableAttributes =
         columnNames.indices.count {
             it != rightAttrIndex
@@ -203,16 +213,6 @@ fun initEnvironment(
         initialFinalizationSeconds =
             1.0
     )
-
-    val discreteNames = columnNames.indices
-        .filter { discreteInfo.isDiscrete[it] }
-        .map { columnNames[it] to discreteInfo.values[it]!!.contentToString() }
-
-    println("Discrete columns detected:")
-    discreteNames.forEach { (name, values) ->
-        println("  - $name: $values")
-    }
-
 }
 
 fun initializeRandomGenerator() {

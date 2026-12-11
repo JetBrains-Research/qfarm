@@ -6,10 +6,8 @@ import io.jenetics.ext.moea.Vec
 import io.jenetics.util.ISeq
 import org.jetbrains.bio.qfarm.core.AttributeGene
 import org.jetbrains.bio.qfarm.core.RuleSideChromosome
-import org.jetbrains.bio.qfarm.evolution.IndexPool
 import org.jetbrains.bio.qfarm.evolution.RuleInitConfig
 import org.jetbrains.bio.qfarm.util.DatasetWithHeader
-import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.random.Random
@@ -23,7 +21,6 @@ class FrontMetricsTest {
     private val nAttr = 6
     private val bounds = Array(nAttr) { doubleArrayOf(0.0, 1.0) }
     private val cfg = RuleInitConfig(rightAttrIndex = nAttr - 1, bounds = bounds, percentile = { _, p -> p })
-    private val pool = IndexPool(emptySet())
 
     private fun dataset(seed: Int, n: Int = 3000): DatasetWithHeader {
         val r = Random(seed)
@@ -52,18 +49,16 @@ class FrontMetricsTest {
                     }
                 }
             }
-            val chrom = RuleSideChromosome(ISeq.of(genes), cfg, pool)
+            val chrom = RuleSideChromosome(ISeq.of(genes), cfg)
             Phenotype.of(Genotype.of(chrom), 0L, Vec.of(r.nextDouble() * 100, r.nextDouble()))
         })
     }
 
     /** The former implementation of toPFSeries, kept as the reference. */
-    private fun reference(front: ISeq<Phenotype<AttributeGene, Vec<DoubleArray>>>, ds: DatasetWithHeader): Pair<List<ConfusionMetrics>, Int?> {
+    private fun reference(front: ISeq<Phenotype<AttributeGene, Vec<DoubleArray>>>, ds: DatasetWithHeader): List<ConfusionMetrics> {
         val data = ds.data
-        var bestScore = Double.POSITIVE_INFINITY
-        var bestIdx = -1
         val out = mutableListOf<ConfusionMetrics>()
-        for ((i, pt) in front.withIndex()) {
+        for (pt in front) {
             val lhs = pt.genotype()[0] as RuleSideChromosome
             val active = lhs.filterNotNull().filter { !it.isDefault }
             var tp = 0; var fp = 0; var fn = 0; var tn = 0
@@ -79,28 +74,21 @@ class FrontMetricsTest {
             val type1 = if (d1 > 0) fp.toDouble() / d1 else 0.0
             val type2 = if (d2 > 0) fn.toDouble() / d2 else 0.0
             val ratio = if (type2 > 0.0) type1 / type2 else Double.POSITIVE_INFINITY
-            val score = when {
-                type1 == 0.0 && type2 == 0.0 -> 0.0
-                type1 == 0.0 || type2 == 0.0 -> Double.POSITIVE_INFINITY
-                else -> abs((max(type1, type2) / min(type1, type2)) - 1.0)
-            }
             out += ConfusionMetrics(tp, fp, tn, fn, type1, type2, ratio)
-            if (score < bestScore) { bestScore = score; bestIdx = i }
         }
-        return out to (if (bestIdx >= 0) bestIdx else null)
+        return out
     }
 
     @Test
-    fun `same counts, rates and best index as the row-by-row scan`() {
+    fun `same counts and rates as the row-by-row scan`() {
         FrontMetrics.reset()
         for (s in 0 until 6) {
             val ds = dataset(s)
             for (f in 0 until 4) {
                 val fr = front(100 * s + f, size = 1 + 40 * f)
-                val (refMetrics, refBest) = reference(fr, ds)
+                val refMetrics = reference(fr, ds)
                 val got = toPFSeries(fr, "x", ds)
                 assertEquals(refMetrics, got.metrics, "metrics, dataset $s front $f")
-                assertEquals(refBest, got.bestIndex, "bestIndex, dataset $s front $f")
                 // second call (cached) and an equal front built anew give the same
                 assertEquals(got, toPFSeries(fr, "x", ds))
                 assertEquals(refMetrics, toPFSeries(ISeq.of(fr.toList()), "y", ds).metrics)
@@ -117,9 +105,9 @@ class FrontMetricsTest {
         ds.labels = IntArray(ds.labels.size) { 1 - ds.labels[it] }             // new RHS
         val after = toPFSeries(fr, "x", ds).metrics
         assertNotEquals(before, after)
-        assertEquals(reference(fr, ds).first, after)
+        assertEquals(reference(fr, ds), after)
         val other = dataset(8)
-        assertEquals(reference(fr, other).first, toPFSeries(fr, "x", other).metrics)
+        assertEquals(reference(fr, other), toPFSeries(fr, "x", other).metrics)
     }
 
     @Test
@@ -130,8 +118,7 @@ class FrontMetricsTest {
         val ref = reference(fr, ds)
         val results = (0 until 64).toList().parallelStream().map { toPFSeries(fr, "p", ds) }.toList()
         for (r in results) {
-            assertEquals(ref.first, r.metrics)
-            assertEquals(ref.second, r.bestIndex)
+            assertEquals(ref, r.metrics)
         }
     }
 
@@ -140,6 +127,5 @@ class FrontMetricsTest {
         val ds = dataset(1, n = 10)
         val got = toPFSeries(ISeq.empty(), "x", ds)
         assertEquals(emptyList(), got.metrics)
-        assertEquals(null, got.bestIndex)
     }
 }

@@ -14,13 +14,14 @@ import org.jetbrains.bio.qfarm.params.hp
 import org.jetbrains.bio.qfarm.util.readLHS
 
 /**
- * Re-evolves the rules of a previous run on the current dataset, in the order of `log.jsonl`.
+ * Re-evolves the rules of a previous run on the current dataset, in the order given by
+ * [org.jetbrains.bio.qfarm.util.validate.loadRulesJson]: by depth, then by creation time
+ * (breadth-first), so a parent always comes before its children.
  *
  * Siblings (rules with the same parent) only need the parent's front, so they are evaluated
  * together in parallel, as in search: evolution, ROC test and plots, when the first of them is
- * reached. The parent always comes before its children in `log.jsonl` (depth-first order).
- * Recording (tree, log.jsonl, failures, progress) then stays one rule at a time in file order,
- * so the outputs are written in the same order as before.
+ * reached. Recording (tree, log.jsonl, failures, progress) then stays one rule at a time in
+ * that order, so the outputs are written in the same order as before.
  */
 fun reevaluateTree(
     rows: List<RuleTreeRow>

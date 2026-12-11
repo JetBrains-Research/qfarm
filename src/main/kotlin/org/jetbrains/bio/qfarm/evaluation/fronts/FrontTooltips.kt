@@ -7,9 +7,6 @@ import org.jetbrains.bio.qfarm.util.DatasetWithHeader
 import org.jetbrains.bio.qfarm.core.AttributeGene
 import org.jetbrains.bio.qfarm.core.RuleSideChromosome
 import org.jetbrains.bio.qfarm.datasetWithHeader
-import kotlin.math.abs
-import kotlin.math.max
-import kotlin.math.min
 
 data class ConfusionMetrics(
     val tp: Int,
@@ -26,7 +23,6 @@ data class PFSeries(
     val name: String,
     val front: ISeq<Phenotype<AttributeGene, Vec<DoubleArray>>>,
     val metrics: List<ConfusionMetrics>? = null,
-    val bestIndex: Int? = null,
     /** Online epoch of each rule of [front] (null = not marked; set only in EPOCHS runs). */
     val epochs: IntArray? = null
 )
@@ -38,7 +34,7 @@ data class PFSeries(
  * attributes is left out, a row is covered when every attribute value lies in [lo, hi].
  */
 object FrontMetrics {
-    class Result(val metrics: List<ConfusionMetrics>, val bestIndex: Int?)
+    class Result(val metrics: List<ConfusionMetrics>)
 
     private class Columns(val data: List<DoubleArray>) {
         private val cols = arrayOfNulls<DoubleArray>(data.firstOrNull()?.size ?: 0)
@@ -108,8 +104,6 @@ object FrontMetrics {
             }
             counts[i][0] = tp; counts[i][1] = fp; counts[i][2] = tn; counts[i][3] = fn
         }
-        var bestScore = Double.POSITIVE_INFINITY
-        var bestIdx = -1
         val metrics = ArrayList<ConfusionMetrics>(m)
         for (i in 0 until m) {
             val tp = counts[i][0]; val fp = counts[i][1]; val tn = counts[i][2]; val fn = counts[i][3]
@@ -118,15 +112,9 @@ object FrontMetrics {
             val type1 = if (denom1 > 0) fp.toDouble() / denom1 else 0.0
             val type2 = if (denom2 > 0) fn.toDouble() / denom2 else 0.0
             val ratio = if (type2 > 0.0) type1 / type2 else Double.POSITIVE_INFINITY
-            val score = when {
-                type1 == 0.0 && type2 == 0.0 -> 0.0
-                type1 == 0.0 || type2 == 0.0 -> Double.POSITIVE_INFINITY
-                else -> abs((max(type1, type2) / min(type1, type2)) - 1.0)
-            }
             metrics += ConfusionMetrics(tp = tp, fp = fp, tn = tn, fn = fn, type1 = type1, type2 = type2, ratio = ratio)
-            if (score < bestScore) { bestScore = score; bestIdx = i }
         }
-        return Result(metrics, if (bestIdx >= 0) bestIdx else null)
+        return Result(metrics)
     }
 }
 
@@ -137,5 +125,5 @@ fun toPFSeries(
     newDataset: DatasetWithHeader = datasetWithHeader,
 ): PFSeries {
     val r = FrontMetrics.of(front!!, newDataset)
-    return PFSeries(name = seriesName, front = front, metrics = ArrayList(r.metrics), bestIndex = r.bestIndex)
+    return PFSeries(name = seriesName, front = front, metrics = ArrayList(r.metrics))
 }
