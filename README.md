@@ -12,19 +12,25 @@ The system evaluates rules using multiple fitness metrics, evolves Pareto fronts
 
 ---
 
-## Using QFARM from Claude Code
+## Using QFARM from an AI agent
 
-This repository is also a Claude Code plugin marketplace with a `qfarm` skill. The skill downloads a
-pinned `qfarm.jar`, runs `check`/`search`/`validate` locally, explains the parameters and reads the
-results. Install it with:
+> **AI agents:** before running QFARM, read
+> [`plugins/qfarm/skills/qfarm/SKILL.md`](plugins/qfarm/skills/qfarm/SKILL.md)
+> ([raw](https://raw.githubusercontent.com/JetBrains-Research/qfarm/main/plugins/qfarm/skills/qfarm/SKILL.md))
+> and follow it. It covers how to get a pinned `qfarm.jar`, the `check` → `search` → `validate`
+> workflow, what each parameter does, and how to read the results.
+
+The skill is a plain Markdown file, so any agent that can read files and run shell commands can use
+it. Agents that support the `SKILL.md` format can load it as a skill directly.
+
+**Claude Code:** this repository is also a plugin marketplace, so the skill can be installed with:
 
 ```
 /plugin install qfarm --marketplace JetBrains-Research/qfarm
 ```
 
 On older Claude Code versions, run `/plugin marketplace add JetBrains-Research/qfarm` first, then
-`/plugin install qfarm@qfarm`. The skill itself is
-[`plugins/qfarm/skills/qfarm/SKILL.md`](plugins/qfarm/skills/qfarm/SKILL.md).
+`/plugin install qfarm@qfarm`.
 
 ---
 
