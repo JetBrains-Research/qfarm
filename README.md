@@ -12,6 +12,22 @@ The system evaluates rules using multiple fitness metrics, evolves Pareto fronts
 
 ---
 
+## Using QFARM from Claude Code
+
+This repository is also a Claude Code plugin marketplace with a `qfarm` skill. The skill downloads a
+pinned `qfarm.jar`, runs `check`/`search`/`validate` locally, explains the parameters and reads the
+results. Install it with:
+
+```
+/plugin install qfarm --marketplace JetBrains-Research/qfarm
+```
+
+On older Claude Code versions, run `/plugin marketplace add JetBrains-Research/qfarm` first, then
+`/plugin install qfarm@qfarm`. The skill itself is
+[`plugins/qfarm/skills/qfarm/SKILL.md`](plugins/qfarm/skills/qfarm/SKILL.md).
+
+---
+
 ## How to Run
 
 ### 1. Build the Shadow JAR
