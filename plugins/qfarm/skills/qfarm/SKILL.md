@@ -26,8 +26,7 @@ chmod +x qfarm
 
 To get a newer build, find the latest build number and artifact name, then use them in the URL above:
 `curl -s -H 'Accept: application/json' 'https://teamcity.jetbrains.com/guestAuth/app/rest/builds/buildType:BioLabs_QFarm,status:SUCCESS,count:1?fields=number,artifacts(file(name))'`.
-These instructions were verified on 0.1.23, and the `check` → `search` → `validate` workflow was
-re-checked on 0.1.25. On a newer build, check `java -jar qfarm.jar search --help`.
+These instructions were verified on 0.1.25. On a newer build, check `java -jar qfarm.jar search --help`.
 
 ## 2. Run it
 
@@ -42,12 +41,12 @@ directory where you want results first.
   `STATUS: READY|WARNING|ERROR`.
 - Do not search on `ERROR`. `WARNING` is searchable.
 - **If positive labels are 0 or n, do not search.** A range matching no rows, or every row, makes the
-  engine loop forever. `check` only warns about it.
+  engine throw `Failed requirement` and then hang without exiting. `check` only warns about it.
 - The target range is closed (`lo ≤ y ≤ hi`). On a target with many ties, `90,100` can label far more
   than 10% of rows, because every row equal to the cut-off value is included. Read `k / n`.
 - Non-numeric columns are ignored, and a text token such as `NA` makes its whole column non-numeric.
 - `check` only warns about empty cells, but `search` **aborts** on any missing value in a predictor
-  column (`contains NaN`). Drop those rows, or `--excl-cols` the columns. Rows with a missing target
+  column (`contains NaN or Infinity`). Drop those rows, or `--excl-cols` the columns. Rows with a missing target
   are dropped automatically.
 
 **b. Search.** Use these defaults unless the user asks otherwise. Always pass the second line: all
@@ -118,8 +117,8 @@ narrow data, full evolutions dominate. Evolutions run in parallel across columns
 | Flag | Default | Intuition |
 |---|---|---|
 | `--rhs` | — | Target column (numeric). |
-| `--rhs-range-percentile` | — | `lo,hi`, **whole numbers** 0–100. Fractions are silently truncated. `90,100` = "top 10%". The quantile is converted to an absolute value once, and that value is what gets stored and reused by `validate`. |
-| `--rhs-range` | — | Absolute range `lo,hi`. `MIN`/`MAX` stand for the column's extremes, e.g. `4.0,MAX`. Use it for non-integer percentile cut-offs (read the value off `check`'s quantiles), or when the threshold has a domain meaning. Give exactly one of the two range flags. |
+| `--rhs-range-percentile` | — | `lo,hi`, numbers 0–100; fractions work (`90.5,100`). `90,100` = "top 10%". The quantile is converted to an absolute value once, and that value is what gets stored and reused by `validate`. |
+| `--rhs-range` | — | Absolute range `lo,hi`. `MIN`/`MAX` stand for the column's extremes, e.g. `4.0,MAX`. Use it when the threshold has a domain meaning (e.g. a clinical cut-off). Give exactly one of the two range flags. |
 | `--excl-cols` | — | Comma-separated columns kept out of rules: IDs, row indices, leaky proxies of the target (a column derived from y finds a trivial perfect rule and crowds out everything else), and columns the validation set lacks. |
 | `--name` | `test_run` | Prefix of the results directory. |
 | `--seed` | 42 | Seeds every evolution (derived from seed + attribute set) and the null. Evolutions are parallel, so the same seed can still give slightly different trees. To judge stability, re-run with 2–3 seeds rather than trusting one tree. |
