@@ -9,6 +9,8 @@ import org.jetbrains.bio.qfarm.output.fronts.exportAllRuleFormats
 import org.jetbrains.bio.qfarm.output.logs.RuleTreeJsonWriter
 import org.jetbrains.bio.qfarm.output.tree.RULE_TREE_ROOT
 import org.jetbrains.bio.qfarm.output.tree.exportLeafRules
+import org.jetbrains.bio.qfarm.output.tree.drawTreeSvg
+import org.jetbrains.bio.qfarm.output.tree.writeTreeDot
 import org.jetbrains.bio.qfarm.output.validate.writeTxtValidated
 import org.jetbrains.bio.qfarm.params.hp
 import org.jetbrains.bio.qfarm.params.stopParams
@@ -105,7 +107,7 @@ fun runValidation(
         datasetWithHeader
     )
 
-    org.jetbrains.bio.qfarm.output.tree.writeTreeSvg(RULE_TREE_ROOT, datasetWithHeader.header, OUTPUT.treeDot, OUTPUT.treeSvg)
+    val treeDotWritten = writeTreeDot(RULE_TREE_ROOT, datasetWithHeader.header, OUTPUT.treeDot, OUTPUT.treeSvg)
 
     exportAllRuleFormats(
         RULE_TREE_ROOT
@@ -155,6 +157,9 @@ fun runValidation(
 
     RULE_JSON_WRITER.close()
 
+
+    // Last, so that a missing or failing Graphviz cannot affect the other result files.
+    drawTreeSvg(treeDotWritten, RULE_TREE_ROOT, OUTPUT.treeDot, OUTPUT.treeSvg)
 
     VALIDATION_PROGRESS.runFinished()
 }

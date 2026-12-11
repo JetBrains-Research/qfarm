@@ -12,7 +12,34 @@ The system evaluates rules using multiple fitness metrics, evolves Pareto fronts
 
 ---
 
+## Using QFARM from an AI agent
+
+> **AI agents:** before running QFARM, read
+> [`plugins/qfarm/skills/qfarm/SKILL.md`](plugins/qfarm/skills/qfarm/SKILL.md)
+> ([raw](https://raw.githubusercontent.com/JetBrains-Research/qfarm/main/plugins/qfarm/skills/qfarm/SKILL.md))
+> and follow it. It covers how to get a pinned `qfarm.jar`, the `check` → `search` → `validate`
+> workflow, what each parameter does, and how to read the results.
+
+The skill is a plain Markdown file, so any agent that can read files and run shell commands can use
+it. Agents that support the `SKILL.md` format can load it as a skill directly.
+
+**Claude Code:** this repository is also a plugin marketplace, so the skill can be installed with:
+
+```
+/plugin install qfarm --marketplace JetBrains-Research/qfarm
+```
+
+On older Claude Code versions, run `/plugin marketplace add JetBrains-Research/qfarm` first, then
+`/plugin install qfarm@qfarm`.
+
+---
+
 ## How to Run
+
+QFARM needs **Java 21 or newer**. [Graphviz](https://graphviz.org/) (`dot`) is optional: it is only
+used to draw `full_tree.svg`. Without it QFARM prints a warning and writes all other outputs. Prebuilt JARs are published as artifacts of the
+[TeamCity build](http://teamcity.jetbrains.com/viewType.html?buildTypeId=BioLabs_QFarm&guest=1)
+(guest access); to use one, skip the build step below.
 
 ### 1. Build the Shadow JAR
 
@@ -236,6 +263,14 @@ Warnings may include:
 - unusual RHS coverage
 - other non-blocking dataset properties
 
+Two warnings do block `search`, even though `check` does not report them as errors:
+
+- **Missing values in a predictor column.** `search` aborts with `contains NaN or Infinity`. Drop
+  those rows or exclude the column with `--excl-cols`. Rows with a missing RHS are dropped
+  automatically and are not a problem.
+- **An RHS range that contains no rows or every row.** `search` throws `Failed requirement` and then
+  hangs without exiting. Choose a range with `0 < Positive labels < n`.
+
 ### ERROR
 
 ```text
@@ -308,15 +343,29 @@ java -jar qfarm.jar search \
 
 ## Range formats
 
-Both `--rhs-range` and `--rhs-range-percentile` accept:
+`--rhs-range` takes absolute values. `MIN` and `MAX` stand for the column's extremes:
 
 ```
 lo,hi
 lo..hi
+[lo,hi]
 MIN,MAX
 MIN,6.0
 4.0,MAX
 ```
+
+`--rhs-range-percentile` takes two numbers between 0 and 100 (fractions such as `90.5` are allowed).
+`MIN` and `MAX` are **not** accepted here; use `0` and `100`:
+
+```
+lo,hi
+lo..hi
+[lo,hi]
+```
+
+Both ranges are closed (`lo <= y <= hi`). The percentile range is converted to absolute values once,
+so on a target with many tied values it can label more rows than the percentages suggest. Check
+`Positive labels` in the `check` output.
 
 **zsh note**: quote bracket expressions if used:
 
@@ -341,7 +390,7 @@ Name of the run. Results go to `results/<name>_<yyyyMMdd_HHmmss>/`; a `/` in the
 Seed for the random number generators. The evolutions run on several threads, so two runs with the same seed can still give slightly different trees.
 
 `--svg-max-nodes` (default: 2000)  
-`full_tree.dot` and `full_tree.svg` are drawn only when the tree has at most this many nodes (root included). Graphviz takes very long on large trees and the picture cannot be read anyway; above the limit both files are left out with a message, and all other outputs are written as usual. `0` = never draw, `-1` = always draw.
+`full_tree.dot` and `full_tree.svg` are drawn only when the tree has at most this many nodes (root included). Graphviz takes very long on large trees and the picture cannot be read anyway; above the limit both files are left out with a message, and all other outputs are written as usual. `0` = never draw, `-1` = always draw. The picture is drawn last, after all other result files. If Graphviz is missing or fails, `full_tree.dot` is still written and `full_tree.svg` is skipped with a warning; draw it later with `dot -Tsvg full_tree.dot -o full_tree.svg` (the epoch colours are then missing).
 
 ---
 
@@ -674,6 +723,17 @@ As for `search`: no `full_tree.dot` / `full_tree.svg` for larger trees.
 
 All other hyperparameters and the stop, multimodality, row-score and duplicate settings of the original run are restored from the metadata line of `log.jsonl`. Settings that a log does not contain, or that no longer exist, are ignored and the current defaults are used, so logs of earlier versions are re-run with the current method. Results go to `results/validation_<original run name>_<timestamp>/`.
 
+Validation does not re-score the original intervals. For every node it re-runs the evolution for the
+same attribute set on the new dataset, using the original run's absolute RHS range (not a
+re-computed percentile). It then repeats the significance test (random-AUC baseline at depth 1,
+DeLong against the re-fitted parent below), and compares where the new intervals lie with where the
+original ones did (`dist`). A node is `OK` when its attribute combination is significant again and
+its ranges sit in roughly the same place. Support limits are absolute row counts, so scale
+`--min-support`/`--max-support` when the validation dataset has a different size.
+
+The validation dataset must contain the RHS column and every column used in a rule; otherwise
+validation aborts with `Unknown attribute <name>`.
+
 ---
 
 ## Example
@@ -710,7 +770,7 @@ Both `search` and `validate` commands produce a full set of result files inside 
     ├── representative_rules_table.tsv
     ├── log.jsonl
     ├── full_tree.dot                   (trees up to --svg-max-nodes nodes)
-    ├── full_tree.svg                   (trees up to --svg-max-nodes nodes)
+    ├── full_tree.svg                   (trees up to --svg-max-nodes nodes, needs Graphviz)
     └── front_plots/
 
 `check` is console-only and does not create a result directory.
@@ -743,7 +803,7 @@ Both `search` and `validate` commands produce a full set of result files inside 
   GraphViz representation of the rule tree (only for trees with at most `--svg-max-nodes` nodes, default 2000).
 
 - `full_tree.svg`  
-  Rendered tree visualization (generated automatically if GraphViz is available). With online epochs the bars are coloured by epoch, with a legend under the title.
+  Rendered tree visualization, drawn last with Graphviz (`dot`) for trees with at most `--svg-max-nodes` nodes. If Graphviz is missing or fails, a warning is printed and only this file is missing. With online epochs the bars are coloured by epoch, with a legend under the title.
 
 - `front_plots/`  
   HTML files with Pareto front visualizations for each rule (marker shape by epoch).

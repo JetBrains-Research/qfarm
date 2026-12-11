@@ -160,11 +160,11 @@ fun countNodes(root: RuleTreeNode): Int {
 }
 
 /**
- * Writes [dotFile] from [toDOTFromTrie], draws [svgFile] with Graphviz and colours its bars ([colorTreeSvg]).
- * Skipped (with a message) when the tree has more than [maxNodes] nodes (negative = no limit).
- * Returns whether the picture was written.
+ * Writes [dotFile] from [toDOTFromTrie]. Skipped (with a message) when the tree has more than
+ * [maxNodes] nodes (negative = no limit); then neither the DOT file nor the SVG picture is made.
+ * Returns whether [dotFile] was written; pass the result to [drawTreeSvg] at the end of the run.
  */
-fun writeTreeSvg(
+fun writeTreeDot(
     root: RuleTreeNode,
     header: List<String>,
     dotFile: java.io.File,
@@ -178,10 +178,23 @@ fun writeTreeSvg(
         return false
     }
     dotFile.writeText(toDOTFromTrie(root, header = header))
-    ProcessBuilder("dot", "-Tsvg", dotFile.absolutePath, "-o", svgFile.absolutePath)
-        .redirectErrorStream(true)
-        .start()
-        .waitFor()
-    colorTreeSvg(svgFile, root)  // bars by epoch, EPOCHS runs only
+    return true
+}
+
+/**
+ * Draws [svgFile] from [dotFile] with Graphviz ([renderTreeSvg]: optional, never throws) and colours its
+ * bars by epoch ([colorTreeSvg]). Call it last, so a missing or failing Graphviz cannot affect the other
+ * result files. Does nothing when [dotWritten] is false (tree above `--svg-max-nodes`).
+ * Returns whether the picture was written.
+ */
+fun drawTreeSvg(
+    dotWritten: Boolean,
+    root: RuleTreeNode,
+    dotFile: java.io.File,
+    svgFile: java.io.File,
+): Boolean {
+    if (!dotWritten) return false
+    if (!renderTreeSvg(dotFile, svgFile)) return false
+    colorTreeSvg(svgFile, root)
     return true
 }

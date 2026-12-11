@@ -1,0 +1,14 @@
+{
+  "name": "qfarm",
+  "description": "Claude Code skill for the QFARM quantitative association rule miner.",
+  "owner": {
+    "name": "JetBrains Research"
+  },
+  "plugins": [
+    {
+      "name": "qfarm",
+      "source": "./plugins/qfarm",
+      "description": "Mine and validate quantitative association rules with the QFARM engine (qfarm.jar), run locally with java."
+    }
+  ]
+}
