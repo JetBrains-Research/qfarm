@@ -11,14 +11,14 @@ significantly improve on their parent. Everything runs locally; no data leaves t
 
 ## 1. Get the jar
 
-Needs a **JDK 21+** (a JRE lacks the `jdk.random` module, so every search fails). `graphviz` (`dot`)
-is optional; it is only used for `full_tree.svg`.
+Needs **Java 21 or newer**. Older Java fails at startup with `LinkageError` /
+`UnsupportedClassVersionError`. `graphviz` (`dot`) is optional; it is only used for `full_tree.svg`.
 
 ```bash
 mkdir -p ~/.qfarm && cd ~/.qfarm
 curl -fL -o qfarm.jar \
-  "https://teamcity.jetbrains.com/guestAuth/app/rest/builds/buildType:BioLabs_QFarm,number:23/artifacts/content/qfarm-0.1.23.jar"
-shasum -a 256 qfarm.jar   # 0.1.23: 6702cbd1936814bb9882313e8f2887bfd7edefa83961f05bf1e4c646d2f31b92
+  "https://teamcity.jetbrains.com/guestAuth/app/rest/builds/buildType:BioLabs_QFarm,number:25/artifacts/content/qfarm-0.1.25.jar"
+shasum -a 256 qfarm.jar   # 0.1.25: 0b7b6382746639ca3a42d6fcb3c36e931411f75bf0d29fc5b5067cbe851b607c
 # Wrapper script. The locale flags stop the text reports printing 0,95 for 0.95.
 printf '#!/bin/sh\nexec java -Duser.language=en -Duser.country=US $QFARM_JAVA_OPTS -jar "$HOME/.qfarm/qfarm.jar" "$@"\n' > qfarm
 chmod +x qfarm
@@ -26,7 +26,7 @@ chmod +x qfarm
 
 To get a newer build, find the latest build number and artifact name, then use them in the URL above:
 `curl -s -H 'Accept: application/json' 'https://teamcity.jetbrains.com/guestAuth/app/rest/builds/buildType:BioLabs_QFarm,status:SUCCESS,count:1?fields=number,artifacts(file(name))'`.
-These instructions were verified on 0.1.23. On a newer build, check `java -jar qfarm.jar search --help`.
+These instructions were verified on 0.1.25. On a newer build, check `java -jar qfarm.jar search --help`.
 
 ## 2. Run it
 
@@ -41,12 +41,12 @@ directory where you want results first.
   `STATUS: READY|WARNING|ERROR`.
 - Do not search on `ERROR`. `WARNING` is searchable.
 - **If positive labels are 0 or n, do not search.** A range matching no rows, or every row, makes the
-  engine loop forever. `check` only warns about it.
+  engine throw `Failed requirement` and then hang without exiting. `check` only warns about it.
 - The target range is closed (`lo ≤ y ≤ hi`). On a target with many ties, `90,100` can label far more
   than 10% of rows, because every row equal to the cut-off value is included. Read `k / n`.
 - Non-numeric columns are ignored, and a text token such as `NA` makes its whole column non-numeric.
 - `check` only warns about empty cells, but `search` **aborts** on any missing value in a predictor
-  column (`contains NaN`). Drop those rows, or `--excl-cols` the columns. Rows with a missing target
+  column (`contains NaN or Infinity`). Drop those rows, or `--excl-cols` the columns. Rows with a missing target
   are dropped automatically.
 
 **b. Search.** Use these defaults unless the user asks otherwise. Always pass the second line: all
@@ -117,8 +117,8 @@ narrow data, full evolutions dominate. Evolutions run in parallel across columns
 | Flag | Default | Intuition |
 |---|---|---|
 | `--rhs` | — | Target column (numeric). |
-| `--rhs-range-percentile` | — | `lo,hi`, **whole numbers** 0–100. Fractions are silently truncated. `90,100` = "top 10%". The quantile is converted to an absolute value once, and that value is what gets stored and reused by `validate`. |
-| `--rhs-range` | — | Absolute range `lo,hi`. `MIN`/`MAX` stand for the column's extremes, e.g. `4.0,MAX`. Use it for non-integer percentile cut-offs (read the value off `check`'s quantiles), or when the threshold has a domain meaning. Give exactly one of the two range flags. |
+| `--rhs-range-percentile` | — | `lo,hi`, numbers 0–100; fractions work (`90.5,100`). `90,100` = "top 10%". The quantile is converted to an absolute value once, and that value is what gets stored and reused by `validate`. |
+| `--rhs-range` | — | Absolute range `lo,hi`. `MIN`/`MAX` stand for the column's extremes, e.g. `4.0,MAX`. Use it when the threshold has a domain meaning (e.g. a clinical cut-off). Give exactly one of the two range flags. |
 | `--excl-cols` | — | Comma-separated columns kept out of rules: IDs, row indices, leaky proxies of the target (a column derived from y finds a trivial perfect rule and crowds out everything else), and columns the validation set lacks. |
 | `--name` | `test_run` | Prefix of the results directory. |
 | `--seed` | 42 | Seeds every evolution (derived from seed + attribute set) and the null. Evolutions are parallel, so the same seed can still give slightly different trees. To judge stability, re-run with 2–3 seeds rather than trusting one tree. |
@@ -207,8 +207,9 @@ In `results/<name>_<ts>/`:
   support, confidence, lift and TP/FP/TN/FN, and is grouped by `attributes`.
 - `tree.jsonl`: the full fronts. Each `"type":"node"` line has `key`, `nID`, `depth`, `parent_key`,
   `attributes` and `rules[]`. Each rule has `tp`, `fp`, `tn`, `fn`, `support`, `confidence` and
-  `conditions[]`, each condition being `{attribute, lo, hi, p_lo, p_hi}` (`p_*` are the quantile
-  bounds). Intervals are closed. A condition is left out when its attribute is unconstrained.
+  `conditions[]`, each condition being `{attribute, kind, lo, hi, p_lo, p_hi}`. `kind` is
+  `discrete` (column with ≤16 distinct values) or `numeric`; `p_*` are the quantile bounds.
+  Intervals are closed for both kinds. A condition is left out when its attribute is unconstrained.
 - Other files: `final_rules_table.csv` (nodes with ids and parents), `log.jsonl` (the input for
   `validate`), `full_tree.svg`, and `front_plots/` (large interactive HTML).
 
@@ -220,7 +221,10 @@ Python is at hand, `tree.jsonl` makes this easy. Two common choices:
 
 Prefer rules that really constrain all of the node's attributes (`p_hi − p_lo` well below 1). A rule
 whose interval for an attribute spans nearly its whole range belongs, in effect, to a shallower node.
-This happens with `--max-width 1.0`.
+This happens with `--max-width 1.0`. On `kind: "discrete"` conditions, don't judge width by
+`p_hi − p_lo`: a bound inside a run of tied values covers the whole run, so a narrow quantile
+interval can select most of the rows. Count the rows with `lo ≤ x ≤ hi` instead, and present the
+condition as the levels it keeps.
 
 **Interactions (optional).** This is only worth doing when the tree is large and the same attributes
 reappear under many different parents. A small tree is best presented as it is.
