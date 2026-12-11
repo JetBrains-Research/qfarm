@@ -207,8 +207,9 @@ In `results/<name>_<ts>/`:
   support, confidence, lift and TP/FP/TN/FN, and is grouped by `attributes`.
 - `tree.jsonl`: the full fronts. Each `"type":"node"` line has `key`, `nID`, `depth`, `parent_key`,
   `attributes` and `rules[]`. Each rule has `tp`, `fp`, `tn`, `fn`, `support`, `confidence` and
-  `conditions[]`, each condition being `{attribute, lo, hi, p_lo, p_hi}` (`p_*` are the quantile
-  bounds). Intervals are closed. A condition is left out when its attribute is unconstrained.
+  `conditions[]`, each condition being `{attribute, kind, lo, hi, p_lo, p_hi}`. `kind` is
+  `discrete` (column with ≤16 distinct values) or `numeric`; `p_*` are the quantile bounds.
+  Intervals are closed for both kinds. A condition is left out when its attribute is unconstrained.
 - Other files: `final_rules_table.csv` (nodes with ids and parents), `log.jsonl` (the input for
   `validate`), `full_tree.svg`, and `front_plots/` (large interactive HTML).
 
@@ -220,7 +221,10 @@ Python is at hand, `tree.jsonl` makes this easy. Two common choices:
 
 Prefer rules that really constrain all of the node's attributes (`p_hi − p_lo` well below 1). A rule
 whose interval for an attribute spans nearly its whole range belongs, in effect, to a shallower node.
-This happens with `--max-width 1.0`.
+This happens with `--max-width 1.0`. On `kind: "discrete"` conditions, don't judge width by
+`p_hi − p_lo`: a bound inside a run of tied values covers the whole run, so a narrow quantile
+interval can select most of the rows. Count the rows with `lo ≤ x ≤ hi` instead, and present the
+condition as the levels it keeps.
 
 **Interactions (optional).** This is only worth doing when the tree is large and the same attributes
 reappear under many different parents. A small tree is best presented as it is.
