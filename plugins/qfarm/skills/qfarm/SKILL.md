@@ -11,10 +11,8 @@ significantly improve on their parent. Everything runs locally; no data leaves t
 
 ## 1. Get the jar
 
-Needs **Java 21 or newer**. A plain JRE is enough; a full JDK is not required. Older Java fails at
-startup with `LinkageError` / `UnsupportedClassVersionError`. (Builds up to 0.1.23 crashed on JREs
-without the `jdk.random` module; 0.1.25 falls back to another generator.) `graphviz` (`dot`) is
-optional; it is only used for `full_tree.svg`.
+Needs **Java 21 or newer**. Older Java fails at startup with `LinkageError` /
+`UnsupportedClassVersionError`. `graphviz` (`dot`) is optional; it is only used for `full_tree.svg`.
 
 ```bash
 mkdir -p ~/.qfarm && cd ~/.qfarm
