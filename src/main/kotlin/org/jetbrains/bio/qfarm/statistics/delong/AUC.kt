@@ -12,9 +12,16 @@ internal object AUC {
 
         require(labels.size == scores.size)
 
-        val n = scores.size
+        return fromRanks(labels, Midrank.compute(scores))
+    }
 
-        val ranks = Midrank.compute(scores)
+    /** AUC from midranks already computed for the scores (same arithmetic as [compute]). */
+    fun fromRanks(
+        labels: IntArray,
+        ranks: DoubleArray
+    ): Double {
+
+        val n = ranks.size
 
         var sumPositiveRanks = 0.0
         var m = 0
