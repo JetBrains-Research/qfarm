@@ -556,15 +556,17 @@ Allowed values:
 
 ```text
 c   = child only
+cp  = child plus parent
 m   = merge (pareto front of combined)
 ```
 
-`cp` (child plus parent) was removed: the child's score was refitted on the parent's and the child's rules together, a model that contains the parent's, so on the training rows the child almost always won and DeLong p-values were not valid (a noise attribute passed with p = 0.001). Logs of runs with `cp` are validated with `c`.
+Caution with `cp`, especially with `--roc-score fitted` (the default score): the child's score is fitted on the parent's and the child's rules together, a model that contains the parent's. On the rows it was fitted on, such a model almost never scores below the parent, but DeLong treats both scores as fixed, so p-values under `cp` are too small and noise attributes pass easily. Example (Friedman, same seed): `X4 ∧ X6` (X6 is noise) passed with p = 0.001 under `cp` + fitted and p = 0.012 under `cp` + count, but was rejected (p ≈ 0.43) under `c`; all 8 depth-2 candidates passed under `cp`. Use `c` (default) or `m` when the p-values matter.
 
 Examples:
 
 ```bash
 --roc-comp c
+--roc-comp cp
 --roc-comp m
 ```
 
@@ -869,7 +871,8 @@ Both `search` and `validate` commands produce a full set of result files inside 
   rules covering it, `COUNT` = number of rules covering it, `GAIN` = confidence of the
   covering rule with the smallest support; a `1e-6` tolerance applies on the bounds.
   Which rules count depends on `parameters.rocComparison`:
-  `CHILD` uses the node's rules and `MERGE` uses the Pareto front of both (with online epochs, only the epoch-1 rules of
+  `CHILD` uses the node's rules, `CHILD_PLUS_PARENT` adds the parent's rules, and
+  `MERGE` uses the Pareto front of both (with online epochs, only the epoch-1 rules of
   parent and child are Pareto-merged; the epoch 2+ rules of both are added unfiltered, since
   they cover other regions; node labels are built the same way). Rows with a NaN RHS are dropped at load.
 
