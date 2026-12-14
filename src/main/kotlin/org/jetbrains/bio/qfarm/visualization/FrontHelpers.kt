@@ -14,8 +14,9 @@ const val PLOT_HEIGHT = 650
 object FrontStore {
     private fun dir(): File = OUTPUT.frontPlotsDir
 
+    // keys are bounded by nodeKeyOf (<= MAX_PLAIN_KEY_BYTES), so the cut only guards the 255-byte file-name limit
     private fun safeName(s: String) =
-        s.replace(Regex("""[^\w\-.]+"""), "_").take(120)
+        s.replace(Regex("""[^\w\-.]+"""), "_").take(240)
 
     fun saveAndUrl(plot: Plot, titleHint: String): String? = try {
         val base = safeName(titleHint)
@@ -43,17 +44,64 @@ fun buildPalette(seriesNames: List<String>): Pair<List<String>, List<String>> {
     return seriesNames to palette.take(seriesNames.size)
 }
 
-fun attrsToFileName(attrs: List<Int>): String {
-    return attrs.joinToString("_AND_") { idx ->
-        val raw = columnNames.getOrNull(idx) ?: "X$idx"
+/** Longest plain key (bytes): leaves room for the longest suffix ("_auc_dist.html") under the 255-byte file-name limit. */
+internal const val MAX_PLAIN_KEY_BYTES = 200
 
-        // sanitize for filesystem
-        raw
-            .trim()
-            .replace("\\s+".toRegex(), "_")        // spaces → _
-            .replace("[^a-zA-Z0-9._-]".toRegex(), "") // remove weird chars
+/** Readable prefix kept in a hashed key (bytes), before "_" and the hash. */
+internal const val HASHED_KEY_PREFIX_BYTES = 160
+
+/** Hex characters of the hash in a hashed key. */
+internal const val KEY_HASH_LENGTH = 12
+
+private fun sanitizeName(raw: String): String =
+    raw
+        .trim()
+        .replace("\\s+".toRegex(), "_")        // spaces → _
+        .replace("[^a-zA-Z0-9._-]".toRegex(), "") // remove weird chars
+
+/**
+ * Columns whose sanitized name is not a safe file-name part on its own: it is empty, or it equals the sanitized name
+ * of another column ignoring case (`a b` / `a_b`, `X(1)` / `X1`, `Q1` / `q1` on case-insensitive file systems).
+ */
+internal fun ambiguousColumns(names: List<String>): Set<Int> {
+    val byKey = names.indices.groupBy { sanitizeName(names[it]).lowercase() }
+    return byKey.flatMap { (key, idx) -> if (key.isEmpty() || idx.size > 1) idx else emptyList() }.toSet()
+}
+
+private object AmbiguousColumnsCache {
+    @Volatile private var names: List<String>? = null
+    @Volatile private var ambiguous: Set<Int> = emptySet()
+
+    fun of(current: List<String>): Set<Int> {
+        if (names !== current) synchronized(this) {
+            if (names !== current) { ambiguous = ambiguousColumns(current); names = current }
+        }
+        return ambiguous
     }
 }
+
+/**
+ * Node key and file-name stem of a node's plots (`front_plots/<key>_pf.html`, `<key>.html`) and of tree.jsonl
+ * `key` / `parent_key`. Normal names give the readable key `A_AND_B` (sanitized names joined by `_AND_`). When that
+ * key is longer than [MAX_PLAIN_KEY_BYTES], or an attribute's sanitized name is empty or shared with another column
+ * (ignoring case), the key is a readable prefix plus "_" and [KEY_HASH_LENGTH] hex characters of a SHA-256 over the
+ * exact attribute names, so keys are unique, valid file names and the same in every run.
+ */
+fun nodeKeyOf(attrs: List<Int>, names: List<String>): String {
+    val parts = attrs.map { idx -> sanitizeName(names.getOrNull(idx) ?: "X$idx") }
+    val plain = parts.joinToString("_AND_")
+    val ambiguous = AmbiguousColumnsCache.of(names)
+    if (plain.length <= MAX_PLAIN_KEY_BYTES && attrs.none { it in ambiguous }) return plain
+
+    val digest = java.security.MessageDigest.getInstance("SHA-256")
+        .digest(attrs.joinToString("\u0000") { names.getOrNull(it) ?: "X$it" }.toByteArray(Charsets.UTF_8))
+    val hash = digest.joinToString("") { "%02x".format(it) }.take(KEY_HASH_LENGTH)
+    // sanitized names are ASCII, so length in characters = length in bytes
+    val prefix = plain.take(HASHED_KEY_PREFIX_BYTES).trimEnd('_')
+    return if (prefix.isEmpty()) hash else "${prefix}_$hash"
+}
+
+fun attrsToFileName(attrs: List<Int>): String = nodeKeyOf(attrs, columnNames)
 
 fun saveCombinedHtmlHorizontal(
     pfUrl: String,

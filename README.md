@@ -828,7 +828,12 @@ Both `search` and `validate` commands produce a full set of result files inside 
     order, `n_pos`, `n_neg`) and `conventions` (a description of every field, written
     into the file itself).
   - `"type": "node"`: one line per node in `final_rules_table.csv`. Fields: `createdAt`,
-    `key` (the `front_plots/<key>_pf.html` stem, e.g. `X3_AND_X1`), `nID` (id in
+    `key` (the `front_plots/<key>_pf.html` stem, e.g. `X3_AND_X1`: the sanitized
+    attribute names joined by `_AND_`; when that is longer than 200 characters, or a
+    name sanitizes to nothing or to the same name as another column ignoring case, e.g.
+    `a b` / `a_b`, the key is a readable prefix plus `_` and a 12-character hash of the
+    exact names, e.g. `a_b_AND_q1_5ad3bfbf2750`. Match nodes by `key` / `parent_key` or
+    by `attributes`; do not rebuild keys from names), `nID` (id in
     `final_rules_table.csv`), `parent_key` (`null` at depth 1), `depth`, `attributes`
     (in the order added), `children`, `test` (`random_auc_baseline` at depth 1,
     `delong` otherwise), `auc` (AUC of the node's `--roc-score` score, at every depth),
