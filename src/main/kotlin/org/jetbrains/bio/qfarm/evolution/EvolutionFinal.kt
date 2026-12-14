@@ -60,9 +60,9 @@ fun topRange(
             )
         }
 
-    // --dedupe rows: duplicates removed from the final front of full evolutions
+    // --dedupe rows: duplicates removed from the final front of full evolutions (and of cheap ones with --dedupe-cheap on)
     val dd = org.jetbrains.bio.qfarm.params.dedupeParams
-    val run = if (phase == EvolutionPhase.FULL && dd.final) {
+    val run = if (dd.final && (phase == EvolutionPhase.FULL || (phase == EvolutionPhase.CHEAP && dd.cheap))) {
         val keep = org.jetbrains.bio.qfarm.evolution.dedupe.dedupeFront(rawRun.front, rawRun.stats.ruleEpochs, dd, env)
         EvolutionRun(ISeq.of(keep.map { rawRun.front[it] }), rawRun.stats.copy(
             ruleEpochs = rawRun.stats.ruleEpochs?.takeIf { it.size == rawRun.front.size() }?.let { e -> IntArray(keep.size) { e[keep[it]] } },

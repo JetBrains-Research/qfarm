@@ -384,6 +384,16 @@ class SearchCommand : CliktCommand(name = "search") {
         """.trimIndent()
     ).choice("off", "rows")
 
+    private val dedupeCheapOpt by option(
+        "--dedupe-cheap",
+        metavar = "on|off",
+        help = """
+            Also remove duplicate rules (--dedupe) from the final fronts of
+            cheap evolutions, before they are scored and ranked. off (default):
+            cheap fronts are kept as they are.
+        """.trimIndent()
+    ).choice("on", "off")
+
     private val rocScoreOpt by option(
         "--roc-score",
         metavar = "SCORE",
@@ -592,6 +602,11 @@ class SearchCommand : CliktCommand(name = "search") {
                 "rows" -> org.jetbrains.bio.qfarm.params.DedupeKey.ROWS
                 "off" -> org.jetbrains.bio.qfarm.params.DedupeKey.OFF
                 else -> dedupeParams.key
+            },
+            cheap = when (dedupeCheapOpt) {
+                "on" -> true
+                "off" -> false
+                else -> dedupeParams.cheap
             }
         )
 

@@ -525,9 +525,12 @@ How cheap candidates are ranked: `same` (the `--roc-score` of the full evolution
 ### Duplicate rules
 
 `--dedupe` (default: `rows`)  
-`rows`: rules of a full evolution's final front that select exactly the same rows are reduced to one, once, after the evolution. Among them the rule of the earliest epoch, then with the fewest conditions, then with the best Wilson lower bound is kept. `off`: keep all. Cheap evolutions are not affected. Other duplicate keys and cleaning in every generation were studied and dropped: they changed no decision and cost 6% to 3 times more time.
+`rows`: rules of a full evolution's final front that select exactly the same rows are reduced to one, once, after the evolution. Among them the rule of the earliest epoch, then with the fewest conditions, then with the best Wilson lower bound is kept. `off`: keep all. Cheap evolutions are not affected unless `--dedupe-cheap on`. Other duplicate keys and cleaning in every generation were studied and dropped: they changed no decision and cost 6% to 3 times more time.
 
-`tree.jsonl` records the settings (`dedupe`) and per node `evolution.dedupe_final_removed`.
+`--dedupe-cheap` (default: `off`)  
+`on`: the final fronts of cheap evolutions are cleaned the same way (same `--dedupe` key) before they are scored and ranked. With the fitted score copies hardly change the ranking (identical rules share one weight); with count scores every copy counts again.
+
+`tree.jsonl` records the settings (`dedupe`, including `cheap`) and per node `evolution.dedupe_final_removed`.
 
 ---
 
