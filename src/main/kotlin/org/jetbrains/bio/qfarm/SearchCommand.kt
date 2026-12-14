@@ -496,14 +496,23 @@ class SearchCommand : CliktCommand(name = "search") {
         val rhsRange: Pair<Double?, Double?>?
         val rhsPercentiles: Pair<Double, Double>?
 
+        // a bad value is a usage error (the parsers' messages say what is wrong), not a stack trace
+        fun <T> usage(option: String, parse: () -> T): T = try {
+            parse()
+        } catch (e: IllegalArgumentException) {
+            throw UsageError(e.message ?: "Invalid value.", option)
+        } catch (e: IllegalStateException) {
+            throw UsageError(e.message ?: "Invalid value.", option)
+        }
+
         if (hasRange) {
             rhsRange =
-                parseAbsoluteRange(rhsRangeArg!!)
+                usage("--rhs-range") { parseAbsoluteRange(rhsRangeArg!!) }
 
             rhsPercentiles = null
         } else {
             val (pLo, pHi) =
-                parsePercentileRange(rhsPctArg!!)
+                usage("--rhs-range-percentile") { parsePercentileRange(rhsPctArg!!) }
 
             rhsPercentiles =
                 (pLo / 100.0) to

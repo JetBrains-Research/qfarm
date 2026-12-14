@@ -333,15 +333,28 @@ class CheckCommand : CliktCommand(name = "check") {
                         formatCheckNumber(maxRhs)
             )
 
+            // a bad --rhs-range / --rhs-range-percentile value is a check error (exit 1), not a stack trace
+            fun rangeError(e: RuntimeException): Pair<Double, Double>? {
+                val option = if (rhsRangeArg != null) "--rhs-range" else "--rhs-range-percentile"
+                issues += CheckIssue.Error("Invalid $option: ${e.message ?: "invalid value"}")
+                return null
+            }
+
             val resolvedRange =
-                resolveCheckRhsRange(
-                    rhsRangeArg = rhsRangeArg,
-                    rhsPctArg = rhsPctArg,
-                    rhsIndex = rhsIndex,
-                    min = minRhs,
-                    max = maxRhs,
-                    percentileProvider = percentileProvider
-                )
+                try {
+                    resolveCheckRhsRange(
+                        rhsRangeArg = rhsRangeArg,
+                        rhsPctArg = rhsPctArg,
+                        rhsIndex = rhsIndex,
+                        min = minRhs,
+                        max = maxRhs,
+                        percentileProvider = percentileProvider
+                    )
+                } catch (e: IllegalArgumentException) {
+                    rangeError(e)
+                } catch (e: IllegalStateException) {
+                    rangeError(e)
+                }
 
             if (resolvedRange != null) {
 
