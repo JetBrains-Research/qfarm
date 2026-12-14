@@ -11,6 +11,7 @@ fun toDOTFromTrie(
     val sb = StringBuilder()
 
     val aucs = nodeAucs(root)
+    val aucScale = aucScaleOf(aucs)
 
     fun esc(s: String): String =
         s.replace("\\", "\\\\")
@@ -33,7 +34,8 @@ fun toDOTFromTrie(
 
         val fill = nodeFillColor(
             node,
-            aucs
+            aucs,
+            aucScale
         )
 
         val border =

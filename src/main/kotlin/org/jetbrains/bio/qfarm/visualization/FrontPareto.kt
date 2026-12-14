@@ -102,11 +102,15 @@ fun buildParetoFrontPlotCombined(
 
     // ---------------- Between-front fill clipped to [xL, xR] with vertical edges ----------------
 
+    // sorted points of each series, built once (used by the fill and by the lines and points)
+    val pointsOf = java.util.IdentityHashMap<PFSeries, List<SeriesPoint>>()
+    fun sortedPoints(s: PFSeries) = pointsOf.getOrPut(s) { extractSortedPoints(s, dataset) }
+
     val parentSeries = seriesList.find { it.name.equals("Parent", ignoreCase = true) }
     val childSeries  = seriesList.firstOrNull { !it.name.equals("Parent", ignoreCase = true) }
     if (parentSeries != null && childSeries != null) {
-        val pPts = extractSortedPoints(parentSeries, dataset)
-        val cPts = extractSortedPoints(childSeries, dataset)
+        val pPts = sortedPoints(parentSeries)
+        val cPts = sortedPoints(childSeries)
 
         val px = pPts.map { it.x }
         val py = pPts.map { it.y }
@@ -194,7 +198,7 @@ fun buildParetoFrontPlotCombined(
     // ---------------- Series: lines + points ----------------
 
     seriesList.forEachIndexed { _, s ->
-        val pts = extractSortedPoints(s, dataset)
+        val pts = sortedPoints(s)
         val n = pts.size
         if (n == 0) return@forEachIndexed
 
