@@ -83,11 +83,15 @@ internal object DeLongCalculator {
                     covariance(v01_1, v01_2) / n
 
         // --- Step 6: Compute z-score ---
-        val denominator = sqrt(var1 + var2 - 2 * cov)
+        // the variance of the difference is >= 0 in theory; rounding could make it slightly negative (sqrt -> NaN),
+        // which only happens when both scores rank the rows (almost) identically: treat it like 0 (no evidence)
+        val varianceDiff = var1 + var2 - 2 * cov
+        val noVariance = !(varianceDiff > 0.0)
+        val denominator = if (noVariance) 0.0 else sqrt(varianceDiff)
 
         val deltaAuc = auc2 - auc1
 
-        val zEffect = if (denominator == 0.0) {
+        val zEffect = if (noVariance) {
             0.0
         } else {
             deltaAuc / denominator
@@ -95,7 +99,7 @@ internal object DeLongCalculator {
 
         val normal = NormalDistribution()
 
-        val pTwoSided = if (denominator == 0.0) {
+        val pTwoSided = if (noVariance) {
             1.0
         } else {
             // TODO: see both one-sided ..., 2min(.,.)
@@ -103,7 +107,7 @@ internal object DeLongCalculator {
         }
 
         // One-sided: H1: AUC2 > AUC1
-        val pOneSided = if (denominator == 0.0) {
+        val pOneSided = if (noVariance) {
             1.0
         } else {
             normal.cumulativeProbability(-zEffect)
