@@ -278,20 +278,6 @@ class SearchCommand : CliktCommand(name = "search") {
         """.trimIndent()
     ).int()
 
-    private val maxRuleAgeOpt by option(
-        "--max-rule-age",
-        metavar = "N|cap",
-        help = """
-            Generations a rule may survive before the engine replaces it by a
-            random rule (Jenetics maximalPhenotypeAge). cap: the generation cap
-            of the evolution, so no rule is replaced for its age.
-            Default: ${hp.maxRuleAge} (the Jenetics default).
-        """.trimIndent()
-    ).convert { v ->
-        if (v.equals("cap", ignoreCase = true)) 0
-        else v.toIntOrNull()?.takeIf { it > 0 } ?: fail("--max-rule-age must be a positive number or cap (got $v)")
-    }
-
     // =====================================================================
     // Stop criterion (Rudenko and Schoenauer 2004)
     // =====================================================================
@@ -564,7 +550,6 @@ class SearchCommand : CliktCommand(name = "search") {
             maxGenCheap = evoCheapGenOpt ?: hp.maxGenCheap,
             popSizeFull = evoFullPopOpt ?: hp.popSizeFull,
             maxGenFull = evoFullGenOpt ?: hp.maxGenFull,
-            maxRuleAge = maxRuleAgeOpt ?: hp.maxRuleAge,
 
             probabilityMutation =
                 probMutationOpt ?: hp.probabilityMutation,

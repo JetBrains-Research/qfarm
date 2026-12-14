@@ -35,9 +35,7 @@ data class EvolutionStats(
     /** Epoch that found each rule of the evolution's front, in front order. */
     val ruleEpochs: IntArray? = null,
     /** --dedupe rows: rules removed from the final front as duplicates. */
-    val dedupeFinalRemoved: Int = 0,
-    /** Rules the engine replaced by random ones for their age (--max-rule-age), summed over generations and epochs. */
-    val agedOut: Long = 0
+    val dedupeFinalRemoved: Int = 0
 )
 
 data class ScoredFront(
@@ -61,8 +59,7 @@ object EvolutionTotals {
         val evolutions: Int = 0,
         val generations: Long = 0,
         val seconds: Double = 0.0,
-        val evolveSeconds: Double = 0.0,
-        val agedOut: Long = 0
+        val evolveSeconds: Double = 0.0
     )
 
     private val byPhase = LinkedHashMap<EvolutionPhase, PhaseTotals>()
@@ -74,8 +71,7 @@ object EvolutionTotals {
             evolutions = t.evolutions + 1,
             generations = t.generations + stats.generations,
             seconds = t.seconds + stats.seconds,
-            evolveSeconds = t.evolveSeconds + stats.evolveSeconds,
-            agedOut = t.agedOut + stats.agedOut
+            evolveSeconds = t.evolveSeconds + stats.evolveSeconds
         )
     }
 

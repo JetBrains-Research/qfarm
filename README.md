@@ -445,10 +445,7 @@ Population size used in the **full evolution phase**.
 `--evo-full-gen` (default: 500)  
 Number of generations for the full evolution phase. 
 
-`--evo-cheap-gen` and `--evo-full-gen` are the maximum of every run: each run usually ends earlier through the stop criterion below. With online epochs (see Multimodality) every epoch is a run of its own, with its own cap and stop criterion, so one evolution runs at most `--max-epochs` × `--evo-full-gen` generations (`--max-epochs-cheap` × `--evo-cheap-gen` for cheap ones). `tree.jsonl` reports the cap per epoch (`max_generations`), the total over the epochs (`generations`) and the number of epochs (`epochs_run`).
-
-`--max-rule-age` (default: 70)  
-A rule that survives more than this many generations is replaced by a random rule (Jenetics `maximalPhenotypeAge`; 70 is the library default). `cap`: the generation cap of the run, so no rule is replaced for its age. `tree.jsonl` reports the replaced rules per node (`evolution.aged_out`) and per phase (`summary.evolutions`).
+`--evo-cheap-gen` and `--evo-full-gen` are the maximum of every run: each run usually ends earlier through the stop criterion below. With online epochs (see Multimodality) every epoch is a run of its own, with its own cap and stop criterion, so one evolution runs at most `--max-epochs` × `--evo-full-gen` generations (`--max-epochs-cheap` × `--evo-cheap-gen` for cheap ones). `tree.jsonl` reports the cap per epoch (`max_generations`), the total over the epochs (`generations`) and the number of epochs (`epochs_run`). No rule is replaced for its age: the age limit of the evolution library (Jenetics `maximalPhenotypeAge`, default 70) is set to the generation cap of the run.
 
 ---
 
