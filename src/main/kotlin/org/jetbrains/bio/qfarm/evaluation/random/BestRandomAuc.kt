@@ -23,7 +23,6 @@ data class AnalyticalShuffleResult(
     val auc: Double,
     val producedWindows: Int,
     val survivedWindows: Int,
-    val winningWindows: List<WindowRule>,
     val maxScore: Double,
     val coveredRows: Int
 )
@@ -160,9 +159,23 @@ fun analyticalRandomAucOneShuffleDetailed(
 
     // same score as the nodes (--roc-score); FITTED refits the weights on the shuffle's windows (same in-sample optimism)
     val ff = org.jetbrains.bio.qfarm.params.finalFrontParams
-    val scores = when (if (ff.level1Count) org.jetbrains.bio.qfarm.params.RocScore.COUNT else ff.score) {
-        org.jetbrains.bio.qfarm.params.RocScore.COUNT ->
-            coverageScoresFromWindows(nRows = n, order = order, windows = windowBuild.survivedWindows)
+    val score = if (ff.level1Count) org.jetbrains.bio.qfarm.params.RocScore.COUNT else ff.score
+    if (score == org.jetbrains.bio.qfarm.params.RocScore.COUNT) {
+        // count score: small integers, so the AUC is computed by counting (same value as AUC.compute, see countingAuc)
+        val counts = coverageCountsFromWindows(nRows = n, order = order, windows = windowBuild.survivedWindows)
+        var maxCount = 0
+        var covered = 0
+        for (c in counts) { if (c > maxCount) maxCount = c; if (c > 0) covered++ }
+        return AnalyticalShuffleResult(
+            auc = countingAuc(labels, counts, maxCount),
+            producedWindows = windowBuild.producedWindows.size,
+            survivedWindows = windowBuild.survivedWindows.size,
+            maxScore = maxCount.toDouble(),
+            coveredRows = covered
+        )
+    }
+    val scores = when (score) {
+        org.jetbrains.bio.qfarm.params.RocScore.COUNT -> error("handled above")
         org.jetbrains.bio.qfarm.params.RocScore.GAIN ->
             gainScoresFromWindows(nRows = n, order = order, windows = windowBuild.survivedWindows, base = labels.sum().toDouble() / n)
         org.jetbrains.bio.qfarm.params.RocScore.FITTED -> {
@@ -179,7 +192,6 @@ fun analyticalRandomAucOneShuffleDetailed(
         auc = auc,
         producedWindows = windowBuild.producedWindows.size,
         survivedWindows = windowBuild.survivedWindows.size,
-        winningWindows = windowBuild.survivedWindows,
         maxScore = scores.maxOrNull() ?: 0.0,
         coveredRows = scores.count { it > 0.0 }
     )
@@ -228,13 +240,17 @@ fun buildBestWindowsForShuffleDetailed(
         var bestStart = 0
         var bestPositiveSum = -1
 
-        for (start in 0..(n - k)) {
+        // plain while loop: same starts in the same order as `for (start in 0..(n - k))`, about 4x faster
+        val lastStart = n - k
+        var start = 0
+        while (start <= lastStart) {
             val positives = prefix[start + k] - prefix[start]
 
             if (positives > bestPositiveSum) {
                 bestPositiveSum = positives
                 bestStart = start
             }
+            start++
         }
 
         windows += WindowRule(
@@ -253,20 +269,55 @@ fun buildBestWindowsForShuffleDetailed(
     )
 }
 
+/**
+ * Windows not dominated by another window (support >= and positive rate >=, one of them strictly), sorted by support.
+ *
+ * One pass from the largest support down instead of comparing all pairs: a window is dominated exactly when a window
+ * with larger support has a rate >= its own, or a window with the same support has a larger rate. Same survivors and
+ * same order as the pairwise filter (kept order, then a stable sort by support).
+ */
 fun paretoFilterWindows(
     windows: List<WindowRule>
 ): List<WindowRule> {
-    return windows.filter { w ->
-        windows.none { other ->
-            other !== w &&
-                    other.support >= w.support &&
-                    other.positiveRate >= w.positiveRate &&
-                    (
-                            other.support > w.support ||
-                                    other.positiveRate > w.positiveRate
-                            )
+    val n = windows.size
+    val rate = DoubleArray(n) { windows[it].positiveRate }
+    val bySupportDesc = (0 until n).sortedByDescending { windows[it].support }
+    val keep = BooleanArray(n)
+    var maxRateLarger = Double.NEGATIVE_INFINITY      // largest rate among windows with a larger support
+    var g = 0
+    while (g < n) {
+        val support = windows[bySupportDesc[g]].support
+        var h = g
+        var groupMax = Double.NEGATIVE_INFINITY
+        while (h < n && windows[bySupportDesc[h]].support == support) { groupMax = maxOf(groupMax, rate[bySupportDesc[h]]); h++ }
+        for (q in g until h) {
+            val i = bySupportDesc[q]
+            keep[i] = rate[i] > maxRateLarger && !(rate[i] < groupMax)
         }
-    }.sortedBy { it.support }
+        maxRateLarger = maxOf(maxRateLarger, groupMax)
+        g = h
+    }
+    return windows.filterIndexed { i, _ -> keep[i] }.sortedBy { it.support }
+}
+
+/** Number of windows covering each row: difference array over the shuffled positions, then one pass over the rows. */
+fun coverageCountsFromWindows(
+    nRows: Int,
+    order: IntArray,
+    windows: List<WindowRule>
+): IntArray {
+    val diff = IntArray(nRows + 1)
+    for (w in windows) {
+        diff[w.start]++
+        diff[w.endExclusive]--
+    }
+    val counts = IntArray(nRows)
+    var running = 0
+    for (pos in 0 until nRows) {
+        running += diff[pos]
+        counts[order[pos]] = running
+    }
+    return counts
 }
 
 fun coverageScoresFromWindows(
@@ -274,18 +325,36 @@ fun coverageScoresFromWindows(
     order: IntArray,
     windows: List<WindowRule>
 ): DoubleArray {
-    val counts = IntArray(nRows)
+    val counts = coverageCountsFromWindows(nRows, order, windows)
+    return DoubleArray(nRows) { i -> counts[i].toDouble() }
+}
 
-    for (w in windows) {
-        for (pos in w.start until w.endExclusive) {
-            val originalRowIndex = order[pos]
-            counts[originalRowIndex]++
-        }
+/**
+ * AUC of integer scores 0..maxCount by counting, the same value as `AUC.compute(labels, counts as doubles)`: every
+ * score value gets the midrank of its group, (2·below + count + 1) / 2 as in Midrank, and the sum of the positives'
+ * midranks is exact in both (multiples of 1/2 far below 2^52), so the final formula gives the same double.
+ */
+fun countingAuc(labels: IntArray, counts: IntArray, maxCount: Int): Double {
+    val total = IntArray(maxCount + 1)
+    val pos = IntArray(maxCount + 1)
+    var m = 0
+    for (i in counts.indices) {
+        total[counts[i]]++
+        if (labels[i] == 1) { pos[counts[i]]++; m++ }
     }
-
-    return DoubleArray(nRows) { i ->
-        counts[i].toDouble()
+    val neg = counts.size - m
+    require(m > 0 && neg > 0) { "AUC needs both classes: $m positives, $neg negatives" }
+    var below = 0L
+    var sumPositiveRanks = 0.0
+    for (v in 0..maxCount) {
+        if (total[v] == 0) continue
+        val midRank = (2 * below + total[v] + 1) / 2.0
+        sumPositiveRanks += pos[v] * midRank
+        below += total[v]
     }
+    val mPos = m.toDouble()
+    val nNeg = neg.toDouble()
+    return (sumPositiveRanks - mPos * (mPos + 1) / 2.0) / (mPos * nNeg)
 }
 
 /** Positive rate of the smallest covering window per row (base rate if none): the GAIN score of the windows. */
