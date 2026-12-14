@@ -259,6 +259,10 @@ Dataset is usable, but potential issues were detected.
 Warnings may include:
 
 - missing values
+- columns that are not used because they contain a non-numeric cell: QFARM drops a column on
+  any cell that is not a number or empty (e.g. `NA`, `null`, `inf`, text such as `Male`); the
+  warning, and the "Ignored columns" list of `search` / `validate`, name each one with the first
+  such value and its data row
 - constant columns
 - unusual RHS coverage
 - other non-blocking dataset properties

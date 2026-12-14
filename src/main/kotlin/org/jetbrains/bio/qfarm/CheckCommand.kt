@@ -165,9 +165,12 @@ class CheckCommand : CliktCommand(name = "check") {
                 val index = dataset.header.indexOf(rhsName)
 
                 if (index < 0) {
+                    val why = dataset.ignoredColumns[rhsName]
                     printCheckResult(
                         errors = listOf(
-                            "Right-hand-side column '$rhsName' was not found among the numeric columns."
+                            if (why != null) "Right-hand-side column '$rhsName' was not loaded: $why " +
+                                    "(a column with any non-numeric cell, e.g. NA, is dropped)."
+                            else "Right-hand-side column '$rhsName' was not found among the numeric columns."
                         ),
                         warnings = emptyList()
                     )
@@ -183,6 +186,18 @@ class CheckCommand : CliktCommand(name = "check") {
             } else {
                 null
             }
+
+        // -------------------------------------------------------------
+        // Columns that were not loaded (dropped on any non-numeric cell, e.g. NA or text)
+        // -------------------------------------------------------------
+
+        val dropped = dataset.ignoredColumns.filterValues { it != "explicitly excluded" }
+        if (dropped.isNotEmpty()) {
+            issues += CheckIssue.Warning(
+                "${dropped.size} column(s) are not used (a column with any non-numeric cell, e.g. NA, is dropped): " +
+                        org.jetbrains.bio.qfarm.util.describeIgnoredColumns(dropped).joinToString("; ")
+            )
+        }
 
         // -------------------------------------------------------------
         // Non-finite value checks

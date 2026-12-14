@@ -62,7 +62,14 @@ fun initEnvironment(
 
     columnNames = datasetWithHeader.header
     rightAttrIndex = columnNames.indexOf(rhsName)
-    require(rightAttrIndex >= 0) { "Right-hand-side column '$rhsName' not found." }
+    if (rightAttrIndex < 0) {
+        val why = datasetWithHeader.ignoredColumns[rhsName]
+        throw CliktError(
+            if (why != null) "Right-hand-side column '$rhsName' of $dataPath was not loaded: $why. " +
+                    "QFARM drops a column with any non-numeric cell (e.g. NA); clean that column or its rows."
+            else "Right-hand-side column '$rhsName' not found in $dataPath."
+        )
+    }
 
     // missing / infinite predictor values: stop here with the column names (the fitness index would fail later)
     val nonFinite = org.jetbrains.bio.qfarm.util.nonFinitePredictorCells(datasetWithHeader, rightAttrIndex)

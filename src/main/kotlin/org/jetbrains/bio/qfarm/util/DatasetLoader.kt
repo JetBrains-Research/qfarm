@@ -15,8 +15,18 @@ data class DatasetWithHeader(
     // TODO: see if changing to column-wise data is faster
     //  also see if Array<DoubleArray> can be faster
     val data: List<DoubleArray>,
-    var labels: IntArray
+    var labels: IntArray,
+    /** Columns of the file that were not loaded: name -> reason (excluded, non-numeric with an example, no values). */
+    val ignoredColumns: Map<String, String> = emptyMap()
 )
+
+/** How many ignored columns are listed one by one (console, check); the rest are counted. */
+internal const val IGNORED_COLUMNS_LISTED = 20
+
+/** "name (reason)" lines of [ignored], at most [IGNORED_COLUMNS_LISTED], plus a count of the rest. */
+fun describeIgnoredColumns(ignored: Map<String, String>): List<String> =
+    ignored.entries.take(IGNORED_COLUMNS_LISTED).map { (n, why) -> "$n ($why)" } +
+            if (ignored.size > IGNORED_COLUMNS_LISTED) listOf("... and ${ignored.size - IGNORED_COLUMNS_LISTED} more") else emptyList()
 
 fun delimiterFor(filePath: String): Char =
     when {
@@ -78,19 +88,21 @@ fun loadNumericDataset(
     // -----------------------------------------------------------------
     val keptIndices = mutableListOf<Int>()
     val keptNames = mutableListOf<String>()
-    val ignoredColumns = mutableListOf<String>()
+    val ignoredColumns = linkedMapOf<String, String>()
     val nonNaCounts = mutableMapOf<String, Int>()
 
     for (c in 0 until cols) {
         val name = header[c]
 
         if (name in excludeColumns) {
-            ignoredColumns.add("$name (explicitly excluded)")
+            ignoredColumns[name] = "explicitly excluded"
             continue
         }
 
         var nonNa = 0
         var valid = true
+        var firstText: String? = null
+        var firstTextRow = 0
 
         for (r in 0 until rowsCount) {
             val cell = rawData[r].getOrNull(c)
@@ -99,6 +111,8 @@ fun loadNumericDataset(
             if (v == null) {
                 if (!cell.isNullOrBlank()) {
                     valid = false
+                    firstText = cell.trim()
+                    firstTextRow = r + 1
                     break
                 }
             } else if (v.isFinite()) {
@@ -111,20 +125,20 @@ fun loadNumericDataset(
             keptNames.add(name)
             nonNaCounts[name] = nonNa
         } else if (valid && nonNa == 0) {
-            ignoredColumns.add("$name (all values are NaN)")
+            ignoredColumns[name] = "no numeric values"
         } else {
-            ignoredColumns.add("$name (contains non-numeric values)")
+            // the whole column is dropped on its first non-numeric cell (e.g. NA, null, text)
+            ignoredColumns[name] = "non-numeric value '${firstText!!.take(30)}' in data row $firstTextRow"
         }
     }
 
     // -----------------------------------------------------------------
     // Logging
     // -----------------------------------------------------------------
-    if (ignoredColumns.size < 100) {
-        println("\nIgnored columns:")
-        if (ignoredColumns.isEmpty()) println("  (none)")
-        else ignoredColumns.forEach { println("  - $it") }
-    }
+    // always reported (a column with one NA or text cell is dropped entirely)
+    println("\nIgnored columns (${ignoredColumns.size}):")
+    if (ignoredColumns.isEmpty()) println("  (none)")
+    else describeIgnoredColumns(ignoredColumns).forEach { println("  - $it") }
 
     if (keptNames.size < 100) {
         println("\nNumeric columns kept:")
@@ -152,7 +166,8 @@ fun loadNumericDataset(
     return DatasetWithHeader(
         header = keptNames,
         data = data,
-        labels = intArrayOf()  // add after preprocessing RHS
+        labels = intArrayOf(),  // add after preprocessing RHS
+        ignoredColumns = ignoredColumns
     )
 }
 

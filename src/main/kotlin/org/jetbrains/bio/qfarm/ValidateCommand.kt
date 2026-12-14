@@ -148,6 +148,18 @@ class ValidateCommand : CliktCommand(name = "validate") {
             rhsOrigin = "The original run's RHS range (absolute values)"
         )
 
+        // every attribute used by the rules must be a loaded column of the validation data
+        val missing = loaded.rules.flatMap { it.rule }.distinct().filter { it !in columnNames }
+        if (missing.isNotEmpty()) {
+            val ignored = datasetWithHeader.ignoredColumns
+            throw com.github.ajalt.clikt.core.CliktError(
+                "${missing.size} column(s) used by the rules are not usable in $dataPath:\n" +
+                        missing.take(20).joinToString("\n") { n -> "  $n: " + (ignored[n] ?: "not in the file") } +
+                        (if (missing.size > 20) "\n  ... and ${missing.size - 20} more" else "") +
+                        "\nQFARM drops a column with any non-numeric cell (e.g. NA); clean those columns or their rows."
+            )
+        }
+
         runValidation(loaded)
     }
 }
