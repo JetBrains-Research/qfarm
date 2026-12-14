@@ -14,11 +14,11 @@ import kotlin.system.exitProcess
 class AnalyzeCommand : CliktCommand(name = "analyze") {
 
     override fun commandHelp(context: Context): String = """
-        Analyze a finished search: per-donor node scores, pairwise agreement between nodes,
-        agreement against its independence null (with heatmaps), and donor and node clustering.
+        Analyze a finished search: per-row node scores, pairwise agreement between nodes,
+        agreement against its independence null (with heatmaps), and row and node clustering.
 
         Input is the tree.jsonl of a run and the dataset the run was built on.
-        "positive" / "negative" donors are those inside / outside the run's RHS range.
+        "positive" / "negative" rows are those inside / outside the run's RHS range.
     """.trimIndent()
 
     override fun commandHelpEpilog(context: Context): String = """
@@ -40,11 +40,11 @@ class AnalyzeCommand : CliktCommand(name = "analyze") {
     // flagging
     private val flagScoreMin by option(
         "--flag-score-min", metavar = "COUNT",
-        help = "A donor is flagged by a node if its score >= COUNT (used when --flag-top-frac is 0). Default: 1."
+        help = "A row is flagged by a node if its score >= COUNT (used when --flag-top-frac is 0). Default: 1."
     ).int().default(1)
     private val flagTopFrac by option(
         "--flag-top-frac", metavar = "FRACTION",
-        help = "Flag the top FRACTION of all donors per node (ties included); 0 = use --flag-score-min. Default: 0.1."
+        help = "Flag the top FRACTION of all rows per node (ties included); 0 = use --flag-score-min. Default: 0.1."
     ).double().default(0.1)
 
     // null calibration
@@ -59,18 +59,30 @@ class AnalyzeCommand : CliktCommand(name = "analyze") {
         .choice("spearman", "jaccard").default("spearman")
     private val nodeLinkage by option("--node-linkage", help = "Default: average.").choice("average", "ward").default("average")
     private val nodeBootstraps by option("--node-bootstraps", metavar = "COUNT", help = "Default: 200.").int().default(200)
-    private val donorClass by option("--donor-class", help = "Donors to cluster. Default: positive.")
-        .choice("positive", "negative", "both", "none").default("positive")
-    private val donorTransform by option("--donor-transform", help = "Score transform before donor clustering. Default: log1p_z.")
-        .choice("log1p_z", "z", "rank_z").default("log1p_z")
-    private val donorLinkage by option("--donor-linkage", help = "Default: ward.").choice("ward", "average").default("ward")
-    private val donorBootstraps by option("--donor-bootstraps", metavar = "COUNT", help = "Default: 50.").int().default(50)
+    private val rowClassOpt by option("--row-class", help = "Rows to cluster. Default: positive.")
+        .choice("positive", "negative", "both", "none")
+    private val rowTransformOpt by option("--row-transform", help = "Score transform before row clustering. Default: log1p_z.")
+        .choice("log1p_z", "z", "rank_z")
+    private val rowLinkageOpt by option("--row-linkage", help = "Default: ward.").choice("ward", "average")
+    private val rowBootstrapsOpt by option("--row-bootstraps", metavar = "COUNT", help = "Default: 50.").int()
+
+    // old names of the four options above, kept so that existing scripts still run
+    private val oldClass by option("--donor-class", hidden = true).choice("positive", "negative", "both", "none")
+    private val oldTransform by option("--donor-transform", hidden = true).choice("log1p_z", "z", "rank_z")
+    private val oldLinkage by option("--donor-linkage", hidden = true).choice("ward", "average")
+    private val oldBootstraps by option("--donor-bootstraps", hidden = true).int()
+
+    private val rowClass get() = rowClassOpt ?: oldClass ?: "positive"
+    private val rowTransform get() = rowTransformOpt ?: oldTransform ?: "log1p_z"
+    private val rowLinkage get() = rowLinkageOpt ?: oldLinkage ?: "ward"
+    private val rowBootstraps get() = rowBootstrapsOpt ?: oldBootstraps ?: 50
+
     private val minClusterSize by option("--min-cluster-size", metavar = "COUNT",
-        help = "Donor clusters smaller than max(COUNT, FRAC * n) are outliers (cluster 0). Default: 20.").int().default(20)
+        help = "Row clusters smaller than max(COUNT, FRAC * n) are outliers (cluster 0). Default: 20.").int().default(20)
     private val minClusterFrac by option("--min-cluster-frac", metavar = "FRAC", help = "Default: 0.02.").double().default(0.02)
     private val kMin by option("--k-min", help = "Smallest number of clusters tried. Default: 2.").int().default(2)
     private val kMax by option("--k-max", help = "Largest number of clusters tried. Default: 8.").int().default(8)
-    private val kFixed by option("--k", help = "Force the number of clusters (donors and nodes).").int()
+    private val kFixed by option("--k", help = "Force the number of clusters (rows and nodes).").int()
     private val seed by option("--seed", help = "Seed for the bootstraps. Default: 0.").long().default(0)
 
     override fun run() {
@@ -102,15 +114,15 @@ class AnalyzeCommand : CliktCommand(name = "analyze") {
         pairwiseAgreement(sc, flagScoreMin, topFrac, out)
         nullCalibration(sc, flagScoreMin, topFrac, fdr, leavesOnly, heatmapMetric, out)
 
-        val donorParams = ClusterParams(kMin..kMax, kFixed, donorBootstraps, seed)
-        val classes = when (donorClass) {
+        val rowParams = ClusterParams(kMin..kMax, kFixed, rowBootstraps, seed)
+        val classes = when (rowClass) {
             "both" -> listOf("positive", "negative")
             "none" -> emptyList()
-            else -> listOf(donorClass)
+            else -> listOf(rowClass)
         }
         for (cls in classes) {
-            clusterDonors(sc, cls, donorTransform, donorLinkage, minClusterSize, minClusterFrac,
-                flagScoreMin, topFrac, donorParams, out)
+            clusterRows(sc, cls, rowTransform, rowLinkage, minClusterSize, minClusterFrac,
+                flagScoreMin, topFrac, rowParams, out)
         }
         clusterNodes(sc, nodeMetric, nodeLinkage, flagScoreMin, topFrac, ClusterParams(kMin..kMax, kFixed, nodeBootstraps, seed), out)
 
