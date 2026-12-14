@@ -114,8 +114,8 @@ fun nullHeatmaps(
             ggsize(3 * side + 200, side + 150), stem)
 }
 
-/** cluster_donors.py figure: per node (rows) and cluster (columns), mean standardised score and share flagged. */
-fun donorProfilePlot(
+/** Row-cluster profile figure: one line per node, one column per cluster, with the mean standardised score and the share flagged. */
+fun rowProfilePlot(
     names: List<String>, order: IntArray, colLabels: List<String>,
     meanZ: Array<DoubleArray>, share: Array<DoubleArray>,
     leftTitle: String, rightTitle: String, title: String, stem: File

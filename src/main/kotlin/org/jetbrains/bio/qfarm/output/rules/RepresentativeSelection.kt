@@ -109,6 +109,7 @@ fun extractFullRows(
     // 1. Select representatives
     // -------------------------------
     val selectedIdx = selectRepresentativeIndices(front, metricsList, k)
+    val epochs = front.evolution?.ruleEpochs?.takeIf { it.size == front.front.size() }
 
     // -------------------------------
     // 2. Build rows
@@ -144,7 +145,8 @@ fun extractFullRows(
             deltaArea = nodeMeta["deltaArea"]?.toString()?.toDoubleOrNull(),
             totalArea = nodeMeta["totalArea"]?.toString()?.toDoubleOrNull(),
             deLong = deLong,
-            ruleAttributes = ruleAttributes
+            ruleAttributes = ruleAttributes,
+            epoch = epochs?.get(idx)
         )
     }
 }

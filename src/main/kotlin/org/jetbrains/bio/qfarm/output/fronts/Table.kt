@@ -17,7 +17,7 @@ fun writeCsv(rows: List<ExportRuleRow>, file: File) {
 
         for (r in rows) {
 
-            val plots = flattenLabel(r.label)
+            val plots = flattenLabel(r.coloredLabel)
 
             w.appendLine(
                 listOf(

@@ -3,19 +3,18 @@ package org.jetbrains.bio.qfarm
 import org.jetbrains.bio.qfarm.evaluation.random.generateAnalyticalRandomAucBaseline
 import org.jetbrains.bio.qfarm.evolution.EvolutionTotals
 import org.jetbrains.bio.qfarm.evolution.search.treeTraversal
-import org.jetbrains.bio.qfarm.evolution.stopping.StopCalibrationLog
 import org.jetbrains.bio.qfarm.output.OutputManager
 import org.jetbrains.bio.qfarm.output.export.writeTreeJsonl
 import org.jetbrains.bio.qfarm.output.logs.RHS
 import org.jetbrains.bio.qfarm.output.tree.RULE_TREE_ROOT
 import org.jetbrains.bio.qfarm.output.logs.RuleTreeJsonWriter
+import org.jetbrains.bio.qfarm.output.fronts.buildExportRows
 import org.jetbrains.bio.qfarm.output.fronts.exportAllRuleFormats
 import org.jetbrains.bio.qfarm.output.tree.exportLeafRules
-import org.jetbrains.bio.qfarm.output.tree.renderTreeSvg
-import org.jetbrains.bio.qfarm.output.tree.toDOTFromTrie
+import org.jetbrains.bio.qfarm.output.tree.drawTreeSvg
+import org.jetbrains.bio.qfarm.output.tree.writeTreeDot
 import org.jetbrains.bio.qfarm.params.BLUE
 import org.jetbrains.bio.qfarm.params.RESET
-import org.jetbrains.bio.qfarm.params.StopMode
 import org.jetbrains.bio.qfarm.params.hp
 import org.jetbrains.bio.qfarm.params.stopParams
 import java.io.File
@@ -34,11 +33,11 @@ fun runSearch() {
     )
     OUTPUT.init()
 
-    if (stopParams.mode == StopMode.LOG_ONLY) {     // analysis only; STOP and OFF write no calibration log
-        StopCalibrationLog.open(OUTPUT.stopCalibrationJsonl, stopParams)
-    }
 
     EvolutionTotals.reset()
+    org.jetbrains.bio.qfarm.evaluation.fronts.FrontMetrics.reset()
+    org.jetbrains.bio.qfarm.evolution.coverage.EpochTotals.reset()
+    org.jetbrains.bio.qfarm.evolution.coverage.CheapEpochTotals.reset()
 
     PROGRESS.runStarted()
 
@@ -72,15 +71,16 @@ fun runSearch() {
         }
     }
 
-    val dot = toDOTFromTrie(RULE_TREE_ROOT, header = datasetWithHeader.header)
-    OUTPUT.treeDot.writeText(dot)
+    val treeDotWritten = writeTreeDot(RULE_TREE_ROOT, datasetWithHeader.header, OUTPUT.treeDot, OUTPUT.treeSvg)
 
-    exportAllRuleFormats(RULE_TREE_ROOT)
+    // node ids and rows once, for final_rules_table.csv, final_rules_summary.txt and tree.jsonl
+    val (exportRows, idToNode) = buildExportRows(RULE_TREE_ROOT, columnNames)
+    exportAllRuleFormats(exportRows)
 
     val elapsed = (System.nanoTime() - start) / 1_000_000_000.0
     println("\nTOTAL RUNTIME: $elapsed s")
 
-    writeTreeJsonl(RULE_TREE_ROOT, OUTPUT.treeJsonl, startedAt, elapsed)
+    writeTreeJsonl(RULE_TREE_ROOT, OUTPUT.treeJsonl, startedAt, elapsed, idToNode)
 
     RULE_JSON_WRITER.writeSummary(
         runtimeSeconds = elapsed,
@@ -89,10 +89,9 @@ fun runSearch() {
 
     RULE_JSON_WRITER.close()
 
-    StopCalibrationLog.close()
 
     // Last, so that a missing or failing Graphviz cannot affect the other result files.
-    renderTreeSvg(OUTPUT.treeDot, OUTPUT.treeSvg)
+    drawTreeSvg(treeDotWritten, RULE_TREE_ROOT, OUTPUT.treeDot, OUTPUT.treeSvg)
 
     PROGRESS.runFinished()
 

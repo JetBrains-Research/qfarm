@@ -10,9 +10,8 @@ import org.jetbrains.bio.qfarm.statistics.delong.AUC
 import org.jetbrains.bio.qfarm.statistics.delong.DeLong
 import org.jetbrains.bio.qfarm.statistics.delong.DeLongResult
 
+/** The combined page (Pareto front next to the ROC curves, or the random-AUC histogram at depth 1). */
 data class RenderedFrontPlots(
-    val pfUrl: String,
-    val rocUrl: String,
     val combinedUrl: String
 )
 
@@ -33,12 +32,15 @@ fun renderFrontPlots(
         val parentName = if (hasRealParent) "Parent" else null
 
 // ---------- PF plot ----------
+        // each rule carries its epoch (marker shape and tooltip)
+        fun epochsOf(sf: ScoredFront) = sf.evolution?.ruleEpochs?.takeIf { it.size == sf.front.size() }
+
         val pfSeries = buildList {
             if (hasRealParent) {
-                add(toPFSeries(parentScoredFront!!.front, "Parent", datasetWithHeader))
+                add(toPFSeries(parentScoredFront!!.front, "Parent", datasetWithHeader).copy(epochs = epochsOf(parentScoredFront)))
             }
 
-            add(toPFSeries(childScoredFront.front, "Child"))
+            add(toPFSeries(childScoredFront.front, "Child").copy(epochs = epochsOf(childScoredFront)))
         }
 
         val pfPlot = buildParetoFrontPlotCombined(
@@ -135,12 +137,11 @@ fun renderFrontPlots(
         val combinedUrl = saveCombinedHtmlHorizontal(
             pfUrl = pfUrl,
             rocUrl = secondPlotUrl,
-            filename = filename
+            filename = filename,
+            secondTitle = if (isLevel1) "Random AUC baseline" else "ROC Curves"
         ) ?: return null
 
         RenderedFrontPlots(
-            pfUrl = pfUrl,
-            rocUrl = secondPlotUrl,
             combinedUrl = combinedUrl
         )
 

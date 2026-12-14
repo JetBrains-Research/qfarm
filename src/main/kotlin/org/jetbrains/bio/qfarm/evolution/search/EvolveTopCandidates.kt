@@ -77,14 +77,19 @@ fun evaluateAllAdditions(
 
                 val candidateFront = fullTopRange(
                         attributes = prefix + attr,
-                        parentFront = capturedParentFront
+                        parentFront = capturedParentFront,
+                        parentEpochs = effectiveParent?.evolution?.ruleEpochs
                     )
 
                 if (isLevel1) {
 
+                    // --level1-score count: the level-1 test uses the count score (as its baseline does)
+                    val level1Scores = if (org.jetbrains.bio.qfarm.params.finalFrontParams.level1Count)
+                        org.jetbrains.bio.qfarm.evaluation.fronts.computeFrontScores(candidateFront.front)
+                    else candidateFront.scores
                     val auc = AUC.compute(
                         labels,
-                        candidateFront.scores
+                        level1Scores
                     )
 
                     val rawP = empiricalAucPValueGreater(

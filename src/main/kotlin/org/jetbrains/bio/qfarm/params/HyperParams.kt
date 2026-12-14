@@ -22,11 +22,11 @@ data class HyperParameters(
     // THRESHOLD CONSTRAINTS
     val minSupport: Int = 1,
     val maxSupport: Int = 1_000_000,
-    val maxWidth: Double = 0.8,
+    val maxWidth: Double = 1.0,
 
     // SIGNIFICANCE PARAMS
     val alphaThreshold: Double = 0.05,
-    val rocComparison: RocComparisonMode = RocComparisonMode.CHILD_PLUS_PARENT,
+    val rocComparison: RocComparisonMode = RocComparisonMode.CHILD,
     val randomAucBaselineColumns: Int = 1000,
     val spearmanThreshold: Double = 0.20,
 

@@ -12,12 +12,17 @@ import org.jetbrains.bio.qfarm.params.YELLOW
 import org.jetbrains.bio.qfarm.evaluation.fronts.computeFrontScores
 import org.jetbrains.bio.qfarm.params.RocComparisonMode
 import org.jetbrains.bio.qfarm.params.hp
-import org.jetbrains.bio.qfarm.util.paretoFrontOf
+import org.jetbrains.bio.qfarm.util.mergeFronts
+import org.jetbrains.bio.qfarm.params.finalFrontParams
+import org.jetbrains.bio.qfarm.evolution.selection.finalScores
+import org.jetbrains.bio.qfarm.evolution.selection.selectFinalFront
 
 fun topRange(
     attributes: List<Int>,
     parentFront: ISeq<Phenotype<AttributeGene, Vec<DoubleArray>>>?,
     phase: EvolutionPhase,
+    /** Epoch of each rule of [parentFront] (online epochs); null when the parent ran one epoch. */
+    parentEpochs: IntArray? = null,
     env: EvolutionEnvironment = GLOBAL_ENV,
     popSize: Int = hp.popSizeFull,
     generationCount: Int = hp.maxGenFull,
@@ -41,7 +46,7 @@ fun topRange(
         leafSize = 32
     )
 
-    val run: EvolutionRun =
+    val rawRun: EvolutionRun =
         oracle.use {
             runEvolution(
                 fixedAttributes = attributes,
@@ -55,8 +60,20 @@ fun topRange(
             )
         }
 
+    // --dedupe rows: duplicates removed from the final front of full evolutions
+    val dd = org.jetbrains.bio.qfarm.params.dedupeParams
+    val run = if (phase == EvolutionPhase.FULL && dd.final) {
+        val keep = org.jetbrains.bio.qfarm.evolution.dedupe.dedupeFront(rawRun.front, rawRun.stats.ruleEpochs, dd, env)
+        EvolutionRun(ISeq.of(keep.map { rawRun.front[it] }), rawRun.stats.copy(
+            ruleEpochs = rawRun.stats.ruleEpochs?.takeIf { it.size == rawRun.front.size() }?.let { e -> IntArray(keep.size) { e[keep[it]] } },
+            dedupeFinalRemoved = rawRun.front.size() - keep.size))
+    } else rawRun
     val front: ISeq<Phenotype<AttributeGene, Vec<DoubleArray>>> = run.front
     EvolutionTotals.add(run.stats)
+    run.stats.epochs?.let {
+        if (phase == EvolutionPhase.FULL) org.jetbrains.bio.qfarm.evolution.coverage.EpochTotals.add(it)
+        else org.jetbrains.bio.qfarm.evolution.coverage.CheapEpochTotals.add(it)
+    }
 
     println("$PURPLE [🏁 Pareto front (all) has ${front.size()} solutions] $RESET")
 
@@ -64,6 +81,12 @@ fun topRange(
         println("$YELLOW [⚠️ No solutions matched the requested attributes. Returning empty result.] $RESET")
         return ScoredFront(front, doubleArrayOf(), run.stats)
     }
+
+    // --roc-score fitted / gain: weights of full evolutions (cheap ones are ranked below, by --cheap-score)
+    val ff = finalFrontParams
+    val selection = if (phase == EvolutionPhase.FULL && ff.active)
+        selectFinalFront(front, ff, env) else null
+    val stats = run.stats
 
     val rocFront = when (hp.rocComparison) {
         RocComparisonMode.CHILD -> {
@@ -82,26 +105,36 @@ fun topRange(
             if (parentFront == null || parentFront.isEmpty) {
                 front
             } else {
-                ISeq.of(paretoFrontOf(parentFront.append(front)))
+                // rules of online epochs 2+ (parent's and child's) are kept: see mergeFronts
+                mergeFronts(parentFront, parentEpochs, front, stats.ruleEpochs)
             }
         }
     }
 
-    val scores = computeFrontScores(rocFront, env)
+    val scores = when {
+        selection != null -> finalScores(rocFront, ff, weights = selection.weights?.takeIf { rocFront === front }, env = env)
+        // --cheap-score same: cheap candidates ranked with the full evolutions' score (all rules)
+        phase == EvolutionPhase.CHEAP && ff.cheapScore && ff.score != org.jetbrains.bio.qfarm.params.RocScore.COUNT ->
+            finalScores(rocFront, ff, env = env)
+        else -> computeFrontScores(rocFront, env)
+    }
 
-    return ScoredFront(front, scores, run.stats)
+    return ScoredFront(front, scores, stats, selection = selection)
 }
 
 fun cheapTopRange(
     attributes: List<Int>,
     env: EvolutionEnvironment = GLOBAL_ENV,
     parentFront: ISeq<Phenotype<AttributeGene, Vec<DoubleArray>>>? =
-        EvolutionContext.frontStack.lastOrNull()?.front
+        EvolutionContext.frontStack.lastOrNull()?.front,
+    parentEpochs: IntArray? =
+        EvolutionContext.frontStack.lastOrNull()?.evolution?.ruleEpochs
 ): ScoredFront {
 
     return topRange(
         attributes = attributes,
         parentFront = parentFront,
+        parentEpochs = parentEpochs,
         phase = EvolutionPhase.CHEAP,
         env = env,
         popSize = hp.popSizeCheap,
@@ -113,13 +146,17 @@ fun cheapTopRange(
 fun fullTopRange(
     attributes: List<Int>,
     env: EvolutionEnvironment = GLOBAL_ENV,
+    /** The parent's rules: seeds and ROC comparison. */
     parentFront: ISeq<Phenotype<AttributeGene, Vec<DoubleArray>>>? =
-        EvolutionContext.frontStack.lastOrNull()?.front
+        EvolutionContext.frontStack.lastOrNull()?.front,
+    parentEpochs: IntArray? =
+        EvolutionContext.frontStack.lastOrNull()?.evolution?.ruleEpochs
 ): ScoredFront {
 
     return topRange(
         attributes = attributes,
         parentFront = parentFront,
+        parentEpochs = parentEpochs,
         phase = EvolutionPhase.FULL,
         env = env,
         popSize = hp.popSizeFull,

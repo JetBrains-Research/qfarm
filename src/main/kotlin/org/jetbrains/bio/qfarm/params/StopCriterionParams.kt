@@ -4,31 +4,8 @@ import kotlinx.serialization.Serializable
 import kotlin.math.max
 
 /**
- * What the evolution stop criterion does inside `runEvolution`.
- * In every mode, tree.jsonl reports per node the generations and duration of its evolution.
- */
-@Serializable
-enum class StopMode {
-    /** Criterion is not evaluated; every evolution runs the fixed number of generations (the old behaviour). */
-    OFF,
-
-    /**
-     * ANALYSIS ONLY, for tuning: the criterion is evaluated every generation and written to
-     * `stop_calibration.jsonl` together with per-generation front statistics (and the AUC, see
-     * [StopCriterionParams.aucEveryGenerations]), but every evolution still runs the fixed number
-     * of generations. Slow; not for normal runs.
-     */
-    LOG_ONLY,
-
-    /**
-     * Default: each evolution, cheap and full, ends on the generation where the criterion fires
-     * (maxGen* stays the cap). Only the criterion itself is computed; nothing extra is logged.
-     */
-    STOP
-}
-
-/**
- * Settings of the evolution stop criterion, kept in one place.
+ * Settings of the evolution stop criterion, kept in one place. Every evolution, cheap and full, ends on the
+ * generation where the criterion fires (--evo-*-gen stays the cap).
  * `search` sets [windowLength], [maxStdDev] and [limitPerIndividual] from the command line
  * (--stop-window, --stop-std-limit, --stop-std-per-pop; --stop-std-fixed X = maxStdDev X with
  * limitPerIndividual 0); the values below are the defaults.
@@ -47,11 +24,6 @@ enum class StopMode {
  */
 @Serializable
 data class StopCriterionParams(
-
-    // ---- what the criterion does -----------------------------------------------------------
-
-    /** STOP (default), OFF or LOG_ONLY (see [StopMode]). */
-    val mode: StopMode = StopMode.STOP,
 
     /** Name written to the outputs, so runs with different criteria can be told apart. */
     val criterion: String = "crowding-stability",
@@ -78,22 +50,12 @@ data class StopCriterionParams(
      * 0 = fixed limit [maxStdDev] for every population.
      */
     val limitPerIndividual: Double = 7.0,
-
-    // ---- analysis only (used in LOG_ONLY, ignored in STOP and OFF) ----------------------------
-
-    /**
-     * LOG_ONLY only: write the own-front AUC of every this many generations (and of generation 1)
-     * to `stop_calibration.jsonl`. It is computed after each evolution has ended and its time is
-     * not counted in the evolution's seconds. 0 = off (the AUC at the stop and at the end is still written).
-     */
-    val aucEveryGenerations: Int = 1,
 ) {
     init {
         require(windowLength >= 2) { "windowLength must be >= 2, was $windowLength" }
         require(minGenerations >= 1) { "minGenerations must be >= 1, was $minGenerations" }
         require(maxStdDev >= 0.0) { "maxStdDev must be >= 0, was $maxStdDev" }
         require(limitPerIndividual >= 0.0) { "limitPerIndividual must be >= 0, was $limitPerIndividual" }
-        require(aucEveryGenerations >= 0) { "aucEveryGenerations must be >= 0, was $aucEveryGenerations" }
     }
 
     /** Limit for an evolution with population [popSize]: max([maxStdDev], [limitPerIndividual] / popSize). */

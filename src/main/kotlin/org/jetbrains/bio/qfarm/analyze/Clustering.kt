@@ -53,8 +53,8 @@ private fun transform(raw: Array<DoubleArray>, method: String): Array<DoubleArra
 private fun writeMatrix(file: File, keys: List<String>, m: Array<DoubleArray>) =
     writeCsv(file, keys.indices.map { i -> linkedMapOf<String, Any?>("" to keys[i]) + keys.indices.associate { keys[it] to m[i][it] } })
 
-/** cluster_donors.py for one class. */
-fun clusterDonors(
+/** Hierarchical clustering of the rows of one class on their node scores. */
+fun clusterRows(
     sc: NodeScores, cls: String, transformName: String, linkageName: String,
     minClusterSize: Int, minClusterFrac: Double, scoreMin: Int, topFrac: Double?,
     p: ClusterParams, out: File
@@ -67,7 +67,7 @@ fun clusterDonors(
     val n = rows.size
     val minSize = max(minClusterSize, ceil(minClusterFrac * n).toInt())
     val rng = SplittableRandom(p.seed)
-    println("donor clustering, $cls: $n donors, ${nodes.size} nodes, min cluster size $minSize")
+    println("row clustering, $cls: $n rows, ${nodes.size} nodes, min cluster size $minSize")
 
     val tree = linkage(d, linkageName)
     val kRows = mutableListOf<Map<String, Any?>>()
@@ -79,14 +79,14 @@ fun clusterDonors(
         val real = lab.indices.filter { lab[it] > 0 }.toIntArray()
         val nReal = real.map { lab[it] }.distinct().size
         val s = if (nReal >= 2) silhouette(sub(d, real), IntArray(real.size) { lab[real[it]] }) else Double.NaN
-        kRows += linkedMapOf("k_cut" to k, "clusters_kept" to nReal, "outlier_donors" to n - real.size, "silhouette" to s)
+        kRows += linkedMapOf("k_cut" to k, "clusters_kept" to nReal, "outlier_rows" to n - real.size, "silhouette" to s)
         if (nReal >= 2 && (best == null || s > best.first || p.kFixed != null)) best = Triple(s, k, lab)
     }
     val dir = File(out, "clustering").apply { mkdirs() }
-    writeCsv(File(dir, "donor_k_selection_$cls.csv"), kRows)
-    kRows.forEach { println("  k=%d kept=%d outliers=%d silhouette=%.3f".format(it["k_cut"], it["clusters_kept"], it["outlier_donors"], it["silhouette"])) }
+    writeCsv(File(dir, "row_k_selection_$cls.csv"), kRows)
+    kRows.forEach { println("  k=%d kept=%d outliers=%d silhouette=%.3f".format(it["k_cut"], it["clusters_kept"], it["outlier_rows"], it["silhouette"])) }
     val (_, k, lab) = best ?: run {
-        println("  no cut leaves 2 clusters of at least $minSize donors; lower --min-cluster-size/--min-cluster-frac")
+        println("  no cut leaves 2 clusters of at least $minSize rows; lower --min-cluster-size/--min-cluster-frac")
         return
     }
 
@@ -107,8 +107,8 @@ fun clusterDonors(
     }
     val stability = ids.indices.associate { ids[it] to if (stabCnt[it] > 0) stabSum[it] / stabCnt[it] else Double.NaN }
 
-    writeCsv(File(dir, "donor_clusters_$cls.csv"), rows.indices.map {
-        linkedMapOf<String, Any?>("donor_id" to sc.donorIds[rows[it]], "cluster" to lab[it])
+    writeCsv(File(dir, "row_clusters_$cls.csv"), rows.indices.map {
+        linkedMapOf<String, Any?>("row_id" to sc.rowIds[rows[it]], "cluster" to lab[it])
     })
 
     val thr = sc.scores.map { flagThreshold(it, scoreMin, topFrac) }
@@ -118,7 +118,7 @@ fun clusterDonors(
     val meanScore = clusters.map { c -> DoubleArray(nodes.size) { j -> colMean(members.getValue(c)) { raw[it][j] } } }
     val share = clusters.map { c -> DoubleArray(nodes.size) { j -> colMean(members.getValue(c)) { if (raw[it][j] >= thr[j]) 1.0 else 0.0 } } }
     val meanZ = clusters.map { c -> DoubleArray(nodes.size) { j -> colMean(members.getValue(c)) { z[it][j] } } }
-    writeCsv(File(dir, "donor_cluster_profiles_$cls.csv"), clusters.mapIndexed { ci, c ->
+    writeCsv(File(dir, "row_cluster_profiles_$cls.csv"), clusters.mapIndexed { ci, c ->
         linkedMapOf<String, Any?>("cluster" to c, "size" to members.getValue(c).size, "stability_jaccard" to stability[c]) +
                 nodes.indices.associate { "mean_score_${nodes[it].key}" to meanScore[ci][it] } +
                 nodes.indices.associate { "flagged_${nodes[it].key}" to share[ci][it] }
@@ -133,10 +133,10 @@ fun clusterDonors(
         if (c == 0) "outliers\nn=$size" else "c$c\nn=$size\nstab %.2f".format(stability[c])
     }
     val flagRule = if (topFrac == null) "score >= $scoreMin" else "node score in its top ${fmtPct(topFrac)}%"
-    donorProfilePlot(
+    rowProfilePlot(
         nodes.map(::shortName), order, colLabels, m, s,
         "mean standardised score ($transformName)", "share flagged ($flagRule)",
-        "$cls donors, k=$k", File(dir, "donor_cluster_profiles_$cls")
+        "$cls rows, k=$k", File(dir, "row_cluster_profiles_$cls")
     )
     println("  cut k = $k (cluster 0 = outliers)")
     clusters.forEach { println("  cluster %d: size %d, stability %.2f".format(it, members.getValue(it).size, stability[it] ?: Double.NaN)) }
@@ -156,7 +156,7 @@ private fun jaccardDistance(f: List<BooleanArray>): Array<DoubleArray> {
     }
 }
 
-/** items x donors scores -> 1 - Spearman correlation (constant item -> 1). */
+/** items x rows scores -> 1 - Spearman correlation (constant item -> 1). */
 private fun spearmanDistance(x: List<DoubleArray>): Array<DoubleArray> {
     val r = x.map { v ->
         val rk = rankData(v)
@@ -174,7 +174,7 @@ private fun spearmanDistance(x: List<DoubleArray>): Array<DoubleArray> {
     }
 }
 
-/** cluster_nodes.py: node clusters per class from donor-level agreement, with bootstrap stability. */
+/** Node clusters per class from row-level agreement, with bootstrap stability. */
 fun clusterNodes(
     sc: NodeScores, metric: String, linkageName: String, scoreMin: Int, topFrac: Double?,
     p: ClusterParams, out: File
@@ -186,7 +186,7 @@ fun clusterNodes(
     val rng = SplittableRandom(p.seed)
     val dir = File(out, "clustering").apply { mkdirs() }
 
-    // rows: donors of the class (possibly resampled); returns nodes x nodes distance
+    // rows: the rows of the class (possibly resampled); returns nodes x nodes distance
     fun distance(rows: IntArray): Array<DoubleArray> =
         if (metric == "jaccard") jaccardDistance(nodes.indices.map { j -> BooleanArray(rows.size) { sc.scores[j][rows[it]] >= thr[j] } })
         else spearmanDistance(nodes.indices.map { j -> DoubleArray(rows.size) { sc.scores[j][rows[it]].toDouble() } })
@@ -228,7 +228,7 @@ fun clusterNodes(
         val stab = DoubleArray(nodes.size) { i -> nodes.indices.filter { lab[it] == lab[i] }.map { co[i][it] }.average() }
 
         summary += linkedMapOf(
-            "class" to cls, "n_donors" to rows.size, "k" to k, "silhouette" to sil, "cophenetic_corr" to cc,
+            "class" to cls, "n_rows" to rows.size, "k" to k, "silhouette" to sil, "cophenetic_corr" to cc,
             "bootstrap_ari_mean" to aris.average(), "bootstrap_ari_sd" to std(aris)
         )
         writeMatrix(File(dir, "node_distance_${cls}_$metric.csv"), keys, d)
@@ -244,7 +244,7 @@ fun clusterNodes(
         "ari_between_classes" to if (a.k == b.k) ari(a.lab, b.lab) else Double.NaN
     )
     writeCsv(File(dir, "cluster_summary_$metric.csv"), summary.map { row ->
-        listOf("class", "n_donors", "k", "silhouette", "cophenetic_corr", "bootstrap_ari_mean", "bootstrap_ari_sd", "ari_between_classes")
+        listOf("class", "n_rows", "k", "silhouette", "cophenetic_corr", "bootstrap_ari_mean", "bootstrap_ari_sd", "ari_between_classes")
             .associateWith { row[it] }
     })
     writeCsv(File(dir, "node_clusters_$metric.csv"), nodes.indices.map { i ->

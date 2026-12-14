@@ -27,25 +27,21 @@ fun exportLeafRules(
 ) {
     val file = OUTPUT.reprRulesFile
 
-    val leaves = collectLeaves(root)
-    val allRows = mutableListOf<FullRuleRow>()
-
-    for (leaf in leaves) {
-        val step = leaf.steps.lastOrNull() ?: continue
+    // leaves are independent: computed in parallel, written in the original leaf order
+    val allRows: List<FullRuleRow> = collectLeaves(root).parallelStream().map { leaf ->
+        val step = leaf.steps.lastOrNull() ?: return@map emptyList<FullRuleRow>()
         val fullPath = step.prefix + step.addition
 
-        val scoredFront = leaf.steps.last().scoredFront
-        if (scoredFront.front.isEmpty) continue
+        val scoredFront = step.scoredFront
+        if (scoredFront.front.isEmpty) return@map emptyList<FullRuleRow>()
 
-        val rows = extractFullRows(
+        extractFullRows(
             scoredFront,
             dataset,
             step.meta,
             fullPath
         )
-
-        allRows += rows
-    }
+    }.toList().flatten()
 
     writeFullTsv(allRows, file)
 }

@@ -1,8 +1,8 @@
 package org.jetbrains.bio.qfarm
 
 import org.jetbrains.bio.qfarm.evaluation.random.generateAnalyticalRandomAucBaseline
-import org.jetbrains.bio.qfarm.evolution.stopping.StopCalibrationLog
 import org.jetbrains.bio.qfarm.evolution.validate.reevaluateTree
+import org.jetbrains.bio.qfarm.logger.InitialRuntimeEstimator
 import org.jetbrains.bio.qfarm.logger.ValidationProgressLogger
 import org.jetbrains.bio.qfarm.output.OutputManager
 import org.jetbrains.bio.qfarm.output.fronts.buildExportRows
@@ -10,10 +10,9 @@ import org.jetbrains.bio.qfarm.output.fronts.exportAllRuleFormats
 import org.jetbrains.bio.qfarm.output.logs.RuleTreeJsonWriter
 import org.jetbrains.bio.qfarm.output.tree.RULE_TREE_ROOT
 import org.jetbrains.bio.qfarm.output.tree.exportLeafRules
-import org.jetbrains.bio.qfarm.output.tree.renderTreeSvg
-import org.jetbrains.bio.qfarm.output.tree.toDOTFromTrie
+import org.jetbrains.bio.qfarm.output.tree.drawTreeSvg
+import org.jetbrains.bio.qfarm.output.tree.writeTreeDot
 import org.jetbrains.bio.qfarm.output.validate.writeTxtValidated
-import org.jetbrains.bio.qfarm.params.StopMode
 import org.jetbrains.bio.qfarm.params.hp
 import org.jetbrains.bio.qfarm.params.stopParams
 import org.jetbrains.bio.qfarm.util.validate.LoadedRulesFile
@@ -41,10 +40,8 @@ fun runValidation(
     )
 
     OUTPUT.init()
+    org.jetbrains.bio.qfarm.evaluation.fronts.FrontMetrics.reset()
 
-    if (stopParams.mode == StopMode.LOG_ONLY) {     // analysis only; STOP and OFF write no calibration log
-        StopCalibrationLog.open(OUTPUT.stopCalibrationJsonl, stopParams)
-    }
 
     RULE_JSON_WRITER =
         RuleTreeJsonWriter(
@@ -66,14 +63,22 @@ fun runValidation(
             randomBaselineColumns =
                 hp.randomAucBaselineColumns,
 
+            // first estimates (until rules have been timed), as in search
             initialEvolutionSeconds =
-                2.0,
+                InitialRuntimeEstimator.fullEvolutionSeconds(
+                    datasetRows = datasetWithHeader.labels.size,
+                    population = hp.popSizeFull,
+                    generations = hp.maxGenFull
+                ),
 
             initialValidationSeconds =
                 0.1,
 
             initialRandomAucSeconds =
-                3.0,
+                InitialRuntimeEstimator.randomAucSeconds(
+                    datasetRows = datasetWithHeader.labels.size,
+                    randomAucColumns = hp.randomAucBaselineColumns
+                ),
 
             initialFinalizationSeconds =
                 1.0
@@ -111,24 +116,15 @@ fun runValidation(
         datasetWithHeader
     )
 
-    val dot =
-        toDOTFromTrie(
-            RULE_TREE_ROOT,
-            header =
-                datasetWithHeader.header
-        )
-
-    OUTPUT.treeDot.writeText(dot)
-
-    exportAllRuleFormats(
-        RULE_TREE_ROOT
-    )
+    val treeDotWritten = writeTreeDot(RULE_TREE_ROOT, datasetWithHeader.header, OUTPUT.treeDot, OUTPUT.treeSvg)
 
     val (rows, idToNode) =
         buildExportRows(
             RULE_TREE_ROOT,
             columnNames
         )
+
+    exportAllRuleFormats(rows)
 
     writeTxtValidated(
         rows =
@@ -168,13 +164,9 @@ fun runValidation(
 
     RULE_JSON_WRITER.close()
 
-    StopCalibrationLog.close()
 
     // Last, so that a missing or failing Graphviz cannot affect the other result files.
-    renderTreeSvg(
-        OUTPUT.treeDot,
-        OUTPUT.treeSvg
-    )
+    drawTreeSvg(treeDotWritten, RULE_TREE_ROOT, OUTPUT.treeDot, OUTPUT.treeSvg)
 
     VALIDATION_PROGRESS.runFinished()
 }

@@ -45,6 +45,12 @@ data class RunMetadata(
     val timestamp: String,
     /** Stop-criterion settings of the run; null in logs written before they were stored. */
     val stopCriterion: StopCriterionParams? = null,
+    /** Online-epoch settings of the run; null in logs written before they existed. */
+    val multimodality: org.jetbrains.bio.qfarm.params.MultimodalityParams? = null,
+    /** Row-score settings (--roc-score, --fit-ridge, --level1-score, --cheap-score); null in logs written before they existed. */
+    val finalFront: org.jetbrains.bio.qfarm.params.FinalFrontParams? = null,
+    /** Duplicate settings (--dedupe); null in logs written before they existed. */
+    val dedupe: org.jetbrains.bio.qfarm.params.DedupeParams? = null,
 )
 
 @Serializable
@@ -101,6 +107,9 @@ class RuleTreeJsonWriter(
             hyperparameters = hp,
             timestamp = Instant.now().toString(),
             stopCriterion = stopParams,
+            multimodality = org.jetbrains.bio.qfarm.params.multimodalityParams,
+            finalFront = org.jetbrains.bio.qfarm.params.finalFrontParams,
+            dedupe = org.jetbrains.bio.qfarm.params.dedupeParams,
         )
         writer.appendLine(json.encodeToString(meta))
         writer.flush()

@@ -3,9 +3,7 @@ package org.jetbrains.bio.qfarm.evolution
 import io.jenetics.Phenotype
 import io.jenetics.ext.moea.Vec
 import io.jenetics.util.ISeq
-import io.jenetics.util.RandomRegistry
 import org.jetbrains.bio.qfarm.core.AttributeGene
-import org.jetbrains.bio.qfarm.params.StopMode
 import org.jetbrains.bio.qfarm.util.DatasetWithHeader
 import org.jetbrains.bio.qfarm.util.DiscreteColumnInfo
 
@@ -28,23 +26,26 @@ data class EvolutionStats(
     val generations: Long,
     /** Wall-clock duration of the evolution. Evolutions run in parallel, so they compete for CPU. */
     val seconds: Double,
-    /** Sum of Jenetics' per-generation evolve durations: engine work only, without stop-criterion logging. */
+    /** Sum of Jenetics' per-generation evolve durations: engine work only. */
     val evolveSeconds: Double,
-    val stopMode: StopMode,
-    /** First generation on which the stop criterion fired; null when it never did or mode is OFF. */
+    /** First generation of epoch 1 on which the stop criterion fired; null when it never did. */
     val stopGeneration: Long?,
-    /**
-     * Pareto front at [stopGeneration]: the rules an early stop reports. In STOP mode it is the
-     * evolution's final front; in LOG_ONLY the evolution went on to maxGenerations.
-     */
-    val stopFront: ISeq<Phenotype<AttributeGene, Vec<DoubleArray>>>? = null
+    /** Online epochs of the evolution (null for fronts not produced by runEvolution). */
+    val epochs: org.jetbrains.bio.qfarm.evolution.coverage.EpochsSummary? = null,
+    /** Epoch that found each rule of the evolution's front, in front order. */
+    val ruleEpochs: IntArray? = null,
+    /** --dedupe rows: rules removed from the final front as duplicates. */
+    val dedupeFinalRemoved: Int = 0
 )
 
 data class ScoredFront(
+    /** The node's rules: all rules of the evolution (after --dedupe); they also seed the children's evolutions. */
     val front: ISeq<Phenotype<AttributeGene, Vec<DoubleArray>>>,
     val scores: DoubleArray,
-    /** The evolution that produced [front]; null for fronts not produced by one evolution. */
-    val evolution: EvolutionStats? = null
+    /** The evolution that produced [front] (its ruleEpochs belong to [front]); null for fronts not produced by one evolution. */
+    val evolution: EvolutionStats? = null,
+    /** Fitted weights of [front] and the fit status (--roc-score fitted or gain; null with count). */
+    val selection: org.jetbrains.bio.qfarm.evolution.selection.FinalSelection? = null,
 )
 
 object EvolutionContext {
@@ -91,11 +92,7 @@ data class RuleInitConfig(
     val percentile: PercentileProvider,
 
     // Fixed attributes: (index) — these are always present & will mutate
-    val fixedAttributes: List<Int> = emptyList(),
-
-    // Explicit list of attribute indices to search among for the “additional” attribute
-    // If empty, chromosome will use only the fixed attributes.
-    val searchAttributes: List<Int> = emptyList()
+    val fixedAttributes: List<Int> = emptyList()
 )
 
 class SortedColumnsPercentileProvider(
@@ -125,28 +122,5 @@ class SortedColumnsPercentileProvider(
         val a = col[lo]
         val b = col[hi]
         return a + (b - a) * w
-    }
-}
-
-class IndexPool(indices: Set<Int>) {
-    val all: List<Int> = indices.sorted()
-    private val remaining = all.toMutableList()
-
-    @Synchronized
-    fun takeRandom(n: Int = all.size): List<Int> {
-        if (all.isEmpty() || n <= 0) return emptyList()
-        if (remaining.size < n) {
-            remaining.clear()
-            remaining.addAll(all)
-        }
-
-        val rand = RandomRegistry.random()
-        val selected = mutableListOf<Int>()
-
-        repeat(n.coerceAtMost(remaining.size)) {
-            val idx = rand.nextInt(remaining.size)
-            selected += remaining.removeAt(idx)
-        }
-        return selected
     }
 }

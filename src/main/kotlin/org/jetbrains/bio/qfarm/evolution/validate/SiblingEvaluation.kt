@@ -93,7 +93,9 @@ private fun evaluateOne(
             attributes =
                 decoded.attrs,
             parentFront =
-                parent.frontForEvolution
+                parent.frontForEvolution,
+            parentEpochs =
+                parent.scored?.evolution?.ruleEpochs
         )
 
     val delong =
@@ -118,7 +120,9 @@ private fun evaluateOne(
         if (isLevel1) {
             AUC.compute(
                 datasetWithHeader.labels,
-                front.scores
+                if (org.jetbrains.bio.qfarm.params.finalFrontParams.level1Count)
+                    org.jetbrains.bio.qfarm.evaluation.fronts.computeFrontScores(front.front)
+                else front.scores
             )
         } else {
             delong?.auc2

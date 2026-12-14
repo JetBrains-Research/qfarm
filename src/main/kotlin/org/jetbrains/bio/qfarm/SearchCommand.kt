@@ -1,5 +1,6 @@
 package org.jetbrains.bio.qfarm
 
+import org.jetbrains.bio.qfarm.params.outputParams
 import org.jetbrains.bio.qfarm.params.hp
 import com.github.ajalt.clikt.core.CliktCommand
 import com.github.ajalt.clikt.core.Context
@@ -8,6 +9,10 @@ import com.github.ajalt.clikt.parameters.options.*
 import com.github.ajalt.clikt.parameters.types.*
 import org.jetbrains.bio.qfarm.params.RocComparisonMode
 import org.jetbrains.bio.qfarm.params.stopParams
+import org.jetbrains.bio.qfarm.params.multimodalityParams
+import org.jetbrains.bio.qfarm.params.finalFrontParams
+import org.jetbrains.bio.qfarm.params.dedupeParams
+import org.jetbrains.bio.qfarm.params.RocScore
 import org.jetbrains.bio.qfarm.util.parseAbsoluteRange
 import org.jetbrains.bio.qfarm.util.parsePercentileRange
 
@@ -76,12 +81,16 @@ class SearchCommand : CliktCommand(name = "search") {
             --evo-full-gen 500 \
             --prob-mutation 0.75 \
             --std-mutation 0.02 \
-            --max-width 0.8 \
-            --roc-comp cp \
             --rand-auc-cols 1000 \
             --stop-window 40 \
             --stop-std-limit 0.02 \
             --stop-std-per-pop 7
+
+        Every evolution runs online epochs: after each epoch a coverage test
+        decides whether another epoch runs on the positives the rules do not
+        explain yet. Rows are scored by fitted rule weights (--roc-score),
+        copies of a rule are removed (--dedupe), and a child is compared with
+        its parent on its own rules (--roc-comp c).
 
         Stop criterion: each evolution (cheap and full) ends once the
         standard deviation of d over the last --stop-window generations is
@@ -319,6 +328,74 @@ class SearchCommand : CliktCommand(name = "search") {
     ).double().restrictTo(min = 0.0)
 
     // =====================================================================
+    // Multimodality: online epochs of the full evolution
+    // =====================================================================
+
+    private val maxEpochsCheapOpt by option(
+        "--max-epochs-cheap", metavar = "COUNT",
+        help = "Cap on the epochs of a cheap evolution. Default: ${multimodalityParams.cheapMaxEpochs}."
+    ).int().restrictTo(min = 1)
+
+    private val cheapScoreOpt by option(
+        "--cheap-score",
+        metavar = "SCORE",
+        help = """
+            How cheap candidates are ranked. same (default): the --roc-score of
+            the full evolutions. count: number of covering rules.
+        """.trimIndent()
+    ).choice("count", "same")
+
+    private val level1ScoreOpt by option(
+        "--level1-score",
+        metavar = "SCORE",
+        help = """
+            Score of the level-1 random-AUC test. count (default): number of
+            covering rules (with a count baseline), which has more power for
+            weak single attributes. same: --roc-score.
+        """.trimIndent()
+    ).choice("count", "same")
+
+    private val fitRidgeOpt by option(
+        "--fit-ridge", metavar = "VALUE",
+        help = "Ridge of the logistic fit of --roc-score fitted. Default: ${finalFrontParams.fitRidge}."
+    ).double().restrictTo(min = 0.0)
+
+    private val maxEpochsOpt by option(
+        "--max-epochs",
+        metavar = "COUNT",
+        help = """
+            Cap on the number of epochs of one full evolution.
+            Default: ${multimodalityParams.maxEpochs}.
+        """.trimIndent()
+    ).int().restrictTo(min = 1)
+
+    // =====================================================================
+    // Duplicate rules
+    // =====================================================================
+
+    private val dedupeOpt by option(
+        "--dedupe",
+        metavar = "KIND",
+        help = """
+            Duplicate rules of a full evolution's final front, removed once
+            after the evolution. rows (default): rules that select exactly the
+            same rows are reduced to one (earliest epoch, fewest conditions, best
+            Wilson lower bound). off: keep all.
+        """.trimIndent()
+    ).choice("off", "rows")
+
+    private val rocScoreOpt by option(
+        "--roc-score",
+        metavar = "SCORE",
+        help = """
+            How rows are scored from a node's rules for ROC, AUC and DeLong.
+            fitted (default): logistic weights of the rules. count: number of
+            covering rules. gain: confidence of the most
+            specific covering rule.
+        """.trimIndent()
+    ).choice("count", "gain", "fitted")
+
+    // =====================================================================
     // Mutation parameters
     // =====================================================================
 
@@ -368,6 +445,17 @@ class SearchCommand : CliktCommand(name = "search") {
         help = """
             Number of random columns used to construct the level-1 empirical
             AUC baseline. Default: ${hp.randomAucBaselineColumns}.
+        """.trimIndent()
+    ).int()
+
+    private val svgMaxNodesOpt by option(
+        "--svg-max-nodes",
+        metavar = "COUNT",
+        help = """
+            Draw full_tree.dot / full_tree.svg only for trees with at most COUNT
+            nodes (Graphviz is very slow on large trees, and the picture cannot
+            be read anyway). 0 = never, -1 = always. All other outputs are
+            written for any size. Default: ${outputParams.svgMaxNodes}.
         """.trimIndent()
     ).int()
 
@@ -472,6 +560,45 @@ class SearchCommand : CliktCommand(name = "search") {
                 else stopStdPerPopOpt ?: stopParams.limitPerIndividual
         )
 
+        if (hp.rocComparison == RocComparisonMode.CHILD && hp.maxWidth < 1.0) {
+            println("[warning] --max-width ${hp.maxWidth} < 1: with --roc-comp c every child rule must cut the new attribute, " +
+                    "so children can rank below their parent for reasons unrelated to it (use --max-width 1.0)")
+        }
+        multimodalityParams = multimodalityParams.copy(
+            cheapMaxEpochs = maxEpochsCheapOpt ?: multimodalityParams.cheapMaxEpochs,
+            maxEpochs = maxEpochsOpt ?: multimodalityParams.maxEpochs
+        )
+
+        outputParams = outputParams.copy(svgMaxNodes = svgMaxNodesOpt ?: outputParams.svgMaxNodes)
+
+        dedupeParams = dedupeParams.copy(
+            key = when (dedupeOpt) {
+                "rows" -> org.jetbrains.bio.qfarm.params.DedupeKey.ROWS
+                "off" -> org.jetbrains.bio.qfarm.params.DedupeKey.OFF
+                else -> dedupeParams.key
+            }
+        )
+
+        finalFrontParams = finalFrontParams.copy(
+            score = when (rocScoreOpt) {
+                "gain" -> RocScore.GAIN
+                "fitted" -> RocScore.FITTED
+                "count" -> RocScore.COUNT
+                else -> finalFrontParams.score
+            },
+            fitRidge = fitRidgeOpt ?: finalFrontParams.fitRidge,
+            level1Count = when (level1ScoreOpt) {
+                "count" -> true
+                "same" -> false
+                else -> finalFrontParams.level1Count
+            },
+            cheapScore = when (cheapScoreOpt) {
+                "same" -> true
+                "count" -> false
+                else -> finalFrontParams.cheapScore
+            },
+        )
+
         initializeRandomGenerator()
 
         initEnvironment(
@@ -480,6 +607,7 @@ class SearchCommand : CliktCommand(name = "search") {
             rhsRange = rhsRange,
             rhsPercentiles = rhsPercentiles
         )
+        initSearchProgress()
 
         runSearch()
     }

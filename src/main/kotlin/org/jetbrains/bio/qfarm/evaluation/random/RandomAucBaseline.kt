@@ -1,21 +1,12 @@
 package org.jetbrains.bio.qfarm.evaluation.random
 
-import org.jetbrains.bio.qfarm.evolution.ScoredFront
-import org.jetbrains.bio.qfarm.util.DatasetWithHeader
-
-object MedianFront {
-    lateinit var scoredFront: ScoredFront
-    lateinit var datasetWithHeader: DatasetWithHeader
-    var auc: Double = Double.NaN
-}
-
 object RandomAucBaseline {
     lateinit var aucs: List<Double>
 
     fun requireReady() {
         require(::aucs.isInitialized && aucs.isNotEmpty()) {
-            "Level1RandomAucBaseline was not initialized. " +
-                    "Call generateLevel1RandomAucBaseline(...) before tree traversal or reconstruction."
+            "RandomAucBaseline was not initialized. " +
+                    "Call generateAnalyticalRandomAucBaseline(...) before tree traversal or reconstruction."
         }
     }
 }

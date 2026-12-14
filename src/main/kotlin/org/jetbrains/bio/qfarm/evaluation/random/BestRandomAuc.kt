@@ -155,11 +155,20 @@ fun analyticalRandomAucOneShuffleDetailed(
         windowSizes = windowSizes
     )
 
-    val scores = coverageScoresFromWindows(
-        nRows = n,
-        order = order,
-        windows = windowBuild.survivedWindows
-    )
+    // same score as the nodes (--roc-score); FITTED refits the weights on the shuffle's windows (same in-sample optimism)
+    val ff = org.jetbrains.bio.qfarm.params.finalFrontParams
+    val scores = when (if (ff.level1Count) org.jetbrains.bio.qfarm.params.RocScore.COUNT else ff.score) {
+        org.jetbrains.bio.qfarm.params.RocScore.COUNT ->
+            coverageScoresFromWindows(nRows = n, order = order, windows = windowBuild.survivedWindows)
+        org.jetbrains.bio.qfarm.params.RocScore.GAIN ->
+            gainScoresFromWindows(nRows = n, order = order, windows = windowBuild.survivedWindows, base = labels.sum().toDouble() / n)
+        org.jetbrains.bio.qfarm.params.RocScore.FITTED -> {
+            val sets = windowBuild.survivedWindows.map { w ->
+                java.util.BitSet(n).also { b -> for (pos in w.start until w.endExclusive) b.set(order[pos]) }
+            }
+            org.jetbrains.bio.qfarm.evolution.selection.fittedScoresOfRowSets(sets, labels, ff.fitRidge)
+        }
+    }
 
     val auc = AUC.compute(labels, scores)
 
@@ -274,6 +283,20 @@ fun coverageScoresFromWindows(
     return DoubleArray(nRows) { i ->
         counts[i].toDouble()
     }
+}
+
+/** Positive rate of the smallest covering window per row (base rate if none): the GAIN score of the windows. */
+fun gainScoresFromWindows(nRows: Int, order: IntArray, windows: List<WindowRule>, base: Double): DoubleArray {
+    val scores = DoubleArray(nRows) { base }
+    val best = IntArray(nRows) { Int.MAX_VALUE }
+    for (w in windows) {
+        if (w.support == 0) continue
+        for (pos in w.start until w.endExclusive) {
+            val r = order[pos]
+            if (w.support < best[r]) { best[r] = w.support; scores[r] = w.positiveRate }
+        }
+    }
+    return scores
 }
 
 fun buildWindowSizes(

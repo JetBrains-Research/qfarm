@@ -35,7 +35,6 @@ fun compactRuleString(
     colNames: List<String>,
     genotype: Genotype<AttributeGene>,
     colored: Boolean = true,
-    includeConsequent: Boolean = false,
     percentilesOnly: Boolean = true
 ): String {
     val antecedentChromosome = genotype[0] as RuleSideChromosome
@@ -46,7 +45,7 @@ fun compactRuleString(
 
     fun pct(p: Double): Int = (p * 100).roundToInt()
 
-    fun geneLine(gene: AttributeGene, isConsequent: Boolean): String {
+    fun geneLine(gene: AttributeGene): String {
         val name = colNames[gene.attributeIndex]
 
         val left = pct(gene.pLeft)
@@ -74,23 +73,15 @@ fun compactRuleString(
                     )
             }
 
-        return if (isConsequent) {
-            "===>  $name $body"
-        } else {
-            "  ${colorBlue}$name$colorReset $body"
-        }
+        return "  ${colorBlue}$name$colorReset $body"
     }
 
     val nonDefaultGenes = antecedentChromosome.filter { !it.isDefault }
 
     return buildString {
         nonDefaultGenes.forEachIndexed { i, gene ->
-            append(geneLine(gene, isConsequent = false))
+            append(geneLine(gene))
             if (i < nonDefaultGenes.lastIndex) append('\t')
-        }
-
-        if (includeConsequent) {
-            appendLine("===>  BC_LDL.direct (90%, 100%)")
         }
     }.trimEnd()
 }

@@ -1,5 +1,6 @@
 package org.jetbrains.bio.qfarm.output.fronts
 
+import org.jetbrains.bio.qfarm.output.tree.EpochColors
 import org.jetbrains.bio.qfarm.rightGene
 import org.jetbrains.bio.qfarm.params.hp
 import java.io.BufferedWriter
@@ -40,10 +41,17 @@ fun writeTxtLight(rows: List<ExportRuleRow>, file: File) {
 
     file.bufferedWriter().use { w ->
 
+        // online epochs: the bars are coloured by epoch (ANSI codes; view with cat or less -R)
+        if (rows.any { it.labelEpochs != null }) {
+            w.appendLine(EpochColors.legend())
+            w.appendLine()
+        }
+
         val header = buildString {
             append(pad("Tree", treeWidth))
 
-            append(center("DeLong p-val", pValueWidth))
+            // depth 1: random-AUC baseline p-value (Bonferroni-adjusted); deeper: one-sided DeLong p-value
+            append(center("p-value", pValueWidth))
             append(" ".repeat(columnGap))
 
             append(pad("AUC", aucWidth))
@@ -53,7 +61,7 @@ fun writeTxtLight(rows: List<ExportRuleRow>, file: File) {
         }
 
         w.appendLine(header)
-        w.appendLine("-".repeat(117))
+        w.appendLine("-".repeat(header.length))
 
         roots.forEachIndexed { index, root ->
 
@@ -159,12 +167,12 @@ fun writeTreeRow(
     columnGap: Int,
     treeLabel: String
 ) {
-    val plots = flattenLabel(row.label)
+    val plots = flattenLabel(row.coloredLabel)
 
     val line = buildString {
         append(pad(treeLabel, treeWidth))
 
-        // Center the p-value underneath "DeLong p-val".
+        // Center the p-value underneath "p-value".
         append(center(formatP(row.pValue), pValueWidth))
         append(" ".repeat(columnGap))
 

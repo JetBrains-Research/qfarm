@@ -1,5 +1,6 @@
 package org.jetbrains.bio.qfarm
 
+import org.jetbrains.bio.qfarm.params.outputParams
 import com.github.ajalt.clikt.core.CliktCommand
 import com.github.ajalt.clikt.core.Context
 import com.github.ajalt.clikt.parameters.options.*
@@ -19,9 +20,9 @@ class ValidateCommand : CliktCommand(name = "validate") {
         the supplied JSONL log. Validation-specific options may override
         selected values.
 
-        The Spearman threshold is not restored from the JSONL log. If it is
-        not provided through the CLI, the default value from HyperParameters
-        is used.
+        The Spearman threshold is stored in the JSONL log but deliberately
+        not restored: if it is not given with --spearman-threshold, the
+        current default is used.
     """.trimIndent()
 
     override fun commandHelpEpilog(context: Context): String = """
@@ -60,7 +61,7 @@ class ValidateCommand : CliktCommand(name = "validate") {
         metavar = "LONG",
         help = """
         Seed controlling all random number generation.
-        Default: ${hp.seed}.
+        Default: the seed of the original run (stored in the JSONL log).
     """.trimIndent()
     ).long()
 
@@ -89,9 +90,21 @@ class ValidateCommand : CliktCommand(name = "validate") {
             Smoothed Spearman-distance threshold used during the final
             comparison with rules from the previous run. Rules exceeding
             this threshold are filtered from the final validation results.
+            The value stored in the JSONL log is not used.
             Default: ${hp.spearmanThreshold}.
         """.trimIndent()
     ).double()
+
+    private val svgMaxNodesOpt by option(
+        "--svg-max-nodes",
+        metavar = "COUNT",
+        help = """
+            Draw full_tree.dot / full_tree.svg only for trees with at most COUNT
+            nodes (Graphviz is very slow on large trees, and the picture cannot
+            be read anyway). 0 = never, -1 = always. All other outputs are
+            written for any size. Default: ${outputParams.svgMaxNodes}.
+        """.trimIndent()
+    ).int()
 
     override fun run() {
         echo("Running validation")
@@ -106,8 +119,8 @@ class ValidateCommand : CliktCommand(name = "validate") {
 
         val hpFromJson = metadata.hyperparameters
 
-        // Spearman threshold is not stored in the JSON metadata.
-        // Preserve the current default before replacing the global hp object.
+        // The Spearman threshold of the original run is stored (hyperparameters.spearmanThreshold) but deliberately
+        // not restored: keep the current default unless --spearman-threshold is given.
         val defaultSpearmanThreshold = hp.spearmanThreshold
 
         hp = hpFromJson.copy(
@@ -122,6 +135,11 @@ class ValidateCommand : CliktCommand(name = "validate") {
 
         // re-evolve with the stop settings of the original run (older logs: defaults)
         metadata.stopCriterion?.let { stopParams = it }
+        metadata.multimodality?.let { org.jetbrains.bio.qfarm.params.multimodalityParams = it }
+        metadata.finalFront?.let { org.jetbrains.bio.qfarm.params.finalFrontParams = it }
+        metadata.dedupe?.let { org.jetbrains.bio.qfarm.params.dedupeParams = it }
+
+        outputParams = outputParams.copy(svgMaxNodes = svgMaxNodesOpt ?: outputParams.svgMaxNodes)
 
         initEnvironment(
             dataPath = dataPath,
