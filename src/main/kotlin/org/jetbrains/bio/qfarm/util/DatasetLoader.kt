@@ -156,6 +156,20 @@ fun loadNumericDataset(
     )
 }
 
+/**
+ * Predictor columns (every column but [rhsIndex]) holding NaN (empty cell) or ±Infinity, over the rows whose RHS is
+ * not NaN (rows with a missing RHS are dropped anyway): column index -> 1-based data row numbers (1 = first row after
+ * the header). The fitness index cannot handle such values, so search / validate stop on them.
+ */
+fun nonFinitePredictorCells(dataset: DatasetWithHeader, rhsIndex: Int): Map<Int, List<Int>> {
+    val out = sortedMapOf<Int, MutableList<Int>>()
+    for ((r, row) in dataset.data.withIndex()) {
+        if (row[rhsIndex].isNaN()) continue
+        for (c in row.indices) if (c != rhsIndex && !row[c].isFinite()) out.getOrPut(c) { mutableListOf() } += r + 1
+    }
+    return out
+}
+
 fun removeRowsWithNaNRHS(
     dataset: DatasetWithHeader,
     rhsIndex: Int

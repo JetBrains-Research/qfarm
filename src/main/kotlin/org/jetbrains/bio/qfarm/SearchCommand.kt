@@ -200,7 +200,7 @@ class SearchCommand : CliktCommand(name = "search") {
         metavar = "VALUE",
         help = """
             Maximum normalized percentile-width allowed for continuous attribute
-            intervals. Default: ${hp.maxWidth}.
+            intervals, greater than 0.0001 and at most 1. Default: ${hp.maxWidth}.
         """.trimIndent()
     ).double()
 
@@ -476,6 +476,13 @@ class SearchCommand : CliktCommand(name = "search") {
                 "The options --rhs-range and --rhs-range-percentile are " +
                         "mutually exclusive; provide only one."
             )
+        }
+
+        // rule genes draw a width in [1e-4, --max-width) on the 0..1 percentile scale
+        maxWidthOpt?.let { w ->
+            if (!(w > 1e-4 && w <= 1.0)) {
+                throw UsageError("--max-width must be greater than 0.0001 and at most 1 (got $w).")
+            }
         }
 
         if (stopStdFixedOpt != null && (stopStdLimitOpt != null || stopStdPerPopOpt != null)) {

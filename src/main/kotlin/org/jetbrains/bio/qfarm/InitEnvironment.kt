@@ -64,6 +64,22 @@ fun initEnvironment(
     rightAttrIndex = columnNames.indexOf(rhsName)
     require(rightAttrIndex >= 0) { "Right-hand-side column '$rhsName' not found." }
 
+    // missing / infinite predictor values: stop here with the column names (the fitness index would fail later)
+    val nonFinite = org.jetbrains.bio.qfarm.util.nonFinitePredictorCells(datasetWithHeader, rightAttrIndex)
+    if (nonFinite.isNotEmpty()) {
+        val cols = nonFinite.keys.map { columnNames[it] }
+        val details = nonFinite.entries.take(10).joinToString("\n") { (c, rows) ->
+            "  ${columnNames[c]}: ${rows.size} empty or non-finite cell(s), data rows ${rows.take(5).joinToString(", ")}" +
+                    if (rows.size > 5) ", ..." else ""
+        } + if (nonFinite.size > 10) "\n  ... and ${nonFinite.size - 10} more column(s)" else ""
+        throw CliktError(
+            "${cols.size} predictor column(s) of $dataPath have empty or non-finite values " +
+                    "(data row 1 = first row after the header):\n$details\n" +
+                    "QFARM does not support missing predictor values: drop those rows, or exclude the columns with " +
+                    "--excl-cols ${cols.joinToString(",")}"
+        )
+    }
+
     datasetWithHeader = removeRowsWithNaNRHS(datasetWithHeader, rightAttrIndex)
 
     sortedColumns = computeSortedColumns(datasetWithHeader.data)

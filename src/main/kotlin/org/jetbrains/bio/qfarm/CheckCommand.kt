@@ -260,10 +260,19 @@ class CheckCommand : CliktCommand(name = "check") {
                         missing.toDouble() / totalRows * 100.0
                     }
 
-                issues += CheckIssue.Warning(
-                    "$name contains $missing missing value(s) " +
-                            "(${formatCheckNumber(percentage)}%)."
-                )
+                // search / validate stop on missing values in a predictor column (the fitness index needs them)
+                if (rhsIndex != null && columnIndex != rhsIndex) {
+                    issues += CheckIssue.Error(
+                        "$name contains $missing missing value(s) " +
+                                "(${formatCheckNumber(percentage)}%): search stops on missing predictor values; " +
+                                "drop those rows or use --excl-cols $name."
+                    )
+                } else {
+                    issues += CheckIssue.Warning(
+                        "$name contains $missing missing value(s) " +
+                                "(${formatCheckNumber(percentage)}%)."
+                    )
+                }
             }
 
             val min =

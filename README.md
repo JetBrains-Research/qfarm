@@ -263,11 +263,6 @@ Warnings may include:
 - unusual RHS coverage
 - other non-blocking dataset properties
 
-One warning does block `search`, even though `check` does not report it as an error:
-
-- **Missing values in a predictor column.** `search` aborts with `contains NaN or Infinity`. Drop
-  those rows or exclude the column with `--excl-cols`. Rows with a missing RHS are dropped
-  automatically and are not a problem.
 
 ### ERROR
 
@@ -281,6 +276,9 @@ Errors include conditions such as:
 - dataset cannot be parsed
 - no usable numeric columns
 - requested RHS does not exist
+- missing or infinite values in a predictor column when `--rhs` is given (`search` and `validate`
+  stop on them before the random baseline, naming the columns and the first data rows; drop those
+  rows or exclude the columns with `--excl-cols`; rows with a missing RHS are dropped automatically)
 - an RHS range that contains no rows or every row (`search` and `validate` stop on it too, with the
   same message: the AUC needs both classes; choose a range with `0 < Positive labels < n`)
 - invalid RHS range
@@ -416,7 +414,7 @@ Minimum number of records that must satisfy the rule.
 Maximum number of records a rule can cover. 
 
 `--max-width` (default: 1.0)  
-Maximum normalized width allowed for continuous attribute intervals. A value below 1 with `--roc-comp c` prints a warning: every child rule must then cut the new attribute.
+Maximum normalized width allowed for continuous attribute intervals, greater than 0.0001 and at most 1. A value below 1 with `--roc-comp c` prints a warning: every child rule must then cut the new attribute.
 
 `--max-depth` (default: 2)  
 Maximum number of attributes in the antecedent (rule length). 
