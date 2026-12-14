@@ -48,7 +48,9 @@ nbbuild/
 dist/
 nbdist/
 .nb-gradle/
-/src/test/resources/
+# local test data stays out of git; resources next to test packages are tracked
+/src/test/resources/*
+!/src/test/resources/org/
 
 profile/
 
