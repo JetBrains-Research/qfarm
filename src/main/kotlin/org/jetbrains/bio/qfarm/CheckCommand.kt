@@ -349,13 +349,14 @@ class CheckCommand : CliktCommand(name = "check") {
                         "Positive labels: $positives / ${labels.size}"
                     )
 
+                    // search and validate stop on these (AUC needs both classes)
                     if (positives == 0) {
-                        issues += CheckIssue.Warning(
-                            "The selected RHS range contains no positive rows."
+                        issues += CheckIssue.Error(
+                            "The selected RHS range contains no positive rows (AUC is undefined)."
                         )
                     } else if (positives == labels.size) {
-                        issues += CheckIssue.Warning(
-                            "The selected RHS range contains every row."
+                        issues += CheckIssue.Error(
+                            "The selected RHS range contains every row (no negatives, AUC is undefined)."
                         )
                     }
                 }

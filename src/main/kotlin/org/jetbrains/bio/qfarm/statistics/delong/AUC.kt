@@ -29,7 +29,7 @@ internal object AUC {
             }
         }
 
-        require(m > 0 && neg > 0)
+        require(m > 0 && neg > 0) { "AUC needs both classes: $m positives, $neg negatives" }
 
         val nNeg = neg.toDouble()
         val mPos = m.toDouble()

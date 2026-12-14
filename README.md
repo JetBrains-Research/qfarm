@@ -263,13 +263,11 @@ Warnings may include:
 - unusual RHS coverage
 - other non-blocking dataset properties
 
-Two warnings do block `search`, even though `check` does not report them as errors:
+One warning does block `search`, even though `check` does not report it as an error:
 
 - **Missing values in a predictor column.** `search` aborts with `contains NaN or Infinity`. Drop
   those rows or exclude the column with `--excl-cols`. Rows with a missing RHS are dropped
   automatically and are not a problem.
-- **An RHS range that contains no rows or every row.** `search` throws `Failed requirement` and then
-  hangs without exiting. Choose a range with `0 < Positive labels < n`.
 
 ### ERROR
 
@@ -283,6 +281,8 @@ Errors include conditions such as:
 - dataset cannot be parsed
 - no usable numeric columns
 - requested RHS does not exist
+- an RHS range that contains no rows or every row (`search` and `validate` stop on it too, with the
+  same message: the AUC needs both classes; choose a range with `0 < Positive labels < n`)
 - invalid RHS range
 - conflicting RHS range arguments
 - non-finite values such as `Infinity` or `-Infinity`

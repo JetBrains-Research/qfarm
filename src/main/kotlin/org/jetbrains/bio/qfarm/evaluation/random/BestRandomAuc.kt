@@ -101,9 +101,12 @@ fun generateAnalyticalRandomAucBaseline(
         }
     }
 
-    val results = executor.invokeAll(tasks).map { it.get() }
-
-    executor.shutdown()
+    // always stop the pool: a failing shuffle must end the run, not leave live threads behind
+    val results = try {
+        executor.invokeAll(tasks).map { it.get() }
+    } finally {
+        executor.shutdownNow()
+    }
 
     val aucs = results.map { it.auc }
     RandomAucBaseline.aucs = aucs

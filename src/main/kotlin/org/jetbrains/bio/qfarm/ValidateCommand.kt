@@ -144,7 +144,8 @@ class ValidateCommand : CliktCommand(name = "validate") {
         initEnvironment(
             dataPath = dataPath,
             rhsName = rhsName,
-            rhsRange = rhsRange
+            rhsRange = rhsRange,
+            rhsOrigin = "The original run's RHS range (absolute values)"
         )
 
         runValidation(loaded)
