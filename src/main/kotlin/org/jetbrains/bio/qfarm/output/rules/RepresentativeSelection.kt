@@ -142,8 +142,6 @@ fun extractFullRows(
             confidence = confidence,
             lift = lift,
             confusionMetrics = m,
-            deltaArea = nodeMeta["deltaArea"]?.toString()?.toDoubleOrNull(),
-            totalArea = nodeMeta["totalArea"]?.toString()?.toDoubleOrNull(),
             deLong = deLong,
             ruleAttributes = ruleAttributes,
             epoch = epochs?.get(idx)

@@ -20,8 +20,6 @@ data class RuleTreeRow(
     val rule: List<String>,
     val addition: String,
     val depth: Int,
-    val deltaArea: Double?,
-    val totalArea: Double,
 
     val deLong: DeLongResult?,
 
@@ -72,8 +70,6 @@ class RuleTreeJsonWriter(
         prefix: List<Int>,
         addition: Int,
         depth: Int,
-        deltaArea: Double?,
-        totalArea: Double,
         deLong: DeLongResult?,
         label: String?,
         frontUrl: String?,
@@ -88,8 +84,6 @@ class RuleTreeJsonWriter(
             rule = ruleNames,
             addition = ruleNames.last(),
             depth = depth,
-            deltaArea = deltaArea,
-            totalArea = totalArea,
 
             deLong = deLong,
 

@@ -14,7 +14,6 @@ data class ExportRuleRow(
     val rule: String,
     val pValue: Double?,
     val auc: Double?,
-    val area: Double?,
     val label: String?,
     /** Epoch shares of the label's bars (EPOCHS runs only; see RuleTreeNode.labelEpochs). */
     val labelEpochs: Map<String, List<DoubleArray>>? = null
@@ -69,7 +68,6 @@ fun buildExportRows(
             else buildRule(node),
             pValue = meta?.get("pValue") as? Double,
             auc = meta?.get("auc") as? Double,
-            area = meta?.get("totalArea") as? Double,
             label = node.label,
             labelEpochs = node.labelEpochs
         )

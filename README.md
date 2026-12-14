@@ -516,7 +516,7 @@ Score of the level-1 random-AUC test: `count` (number of covering rules, with a 
 `--cheap-score` (default: `same`)  
 How cheap candidates are ranked: `same` (the `--roc-score` of the full evolutions, on all rules of the cheap front) or `count` (number of covering rules).
 
-`tree.jsonl` (schema 10): `node.rules[].weight` is each rule's fitted weight, and `node.final_front` records the score, the intercept and the fit status (`fit_converged`, `fit_kkt`, `fit_fallback`; `null` with `count`). The settings are written to `log.jsonl` (restored by `validate`) and to `tree.jsonl` (`final_front`).
+`tree.jsonl` (schema 11; schema 11 dropped `delta_area` / `total_area`): `node.rules[].weight` is each rule's fitted weight, and `node.final_front` records the score, the intercept and the fit status (`fit_converged`, `fit_kkt`, `fit_fallback`; `null` with `count`). The settings are written to `log.jsonl` (restored by `validate`) and to `tree.jsonl` (`final_front`).
 
 ---
 
@@ -803,7 +803,7 @@ Both `search` and `validate` commands produce a full set of result files inside 
   GraphViz representation of the rule tree (only for trees with at most `--svg-max-nodes` nodes, default 2000).
 
 - `full_tree.svg`  
-  Rendered tree visualization, drawn last with Graphviz (`dot`) for trees with at most `--svg-max-nodes` nodes. If Graphviz is missing or fails, a warning is printed and only this file is missing. With online epochs the bars are coloured by epoch, with a legend under the title.
+  Rendered tree visualization, drawn last with Graphviz (`dot`) for trees with at most `--svg-max-nodes` nodes. If Graphviz is missing or fails, a warning is printed and only this file is missing. With online epochs the bars are coloured by epoch, with a legend under the title. Node colours: root blue, not significant red, significant nodes from light to orange by their AUC; the tooltip shows the node's AUC and p-value.
 
 - `front_plots/`  
   HTML files with Pareto front visualizations for each rule (marker shape by epoch).
@@ -827,7 +827,7 @@ Both `search` and `validate` commands produce a full set of result files inside 
     (in the order added), `children`, `test` (`random_auc_baseline` at depth 1,
     `delong` otherwise), `auc`, `parent_auc`, `delong` (`z`, `p_one_sided`,
     `p_two_sided`, `var_parent`, `var_child`, `covariance`), `random_auc_p`,
-    `random_auc_p_adjusted`, `delta_area`, `total_area`, `n_rules`, `rules`,
+    `random_auc_p_adjusted`, `n_rules`, `rules`,
     `evolution` (the node's full evolution: `phase`, `population_size`,
     `max_generations`, `generations`, `seconds`, `evolve_seconds`,
     `stop_generation`, `dedupe_final_removed`) and `final_front` (score, intercept,

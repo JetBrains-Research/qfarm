@@ -5,7 +5,6 @@ import org.jetbrains.bio.qfarm.util.DatasetWithHeader
 import org.jetbrains.bio.qfarm.params.RED
 import org.jetbrains.bio.qfarm.params.RESET
 import org.jetbrains.bio.qfarm.datasetWithHeader
-import org.jetbrains.bio.qfarm.evaluation.fronts.frontDistance
 import org.jetbrains.bio.qfarm.util.readLHS
 import org.jetbrains.bio.qfarm.statistics.delong.DeLong
 import kotlinx.coroutines.*
@@ -22,7 +21,6 @@ import org.jetbrains.bio.qfarm.statistics.delong.DeLongResult
 data class CandidateAddition(
     val attr: Int,
     val front: ScoredFront,
-    val improvement: Double,
 
     // depth > 1
     val deLong: DeLongResult? = null,
@@ -105,7 +103,6 @@ fun evaluateAllAdditions(
                     CandidateAddition(
                         attr = attr,
                         front = candidateFront,
-                        improvement = 0.0,
                         deLong = null,
                         auc = auc,
                         randomAucP = rawP,
@@ -125,15 +122,9 @@ fun evaluateAllAdditions(
                         candidateFront.scores
                     )
 
-                    val improvement = frontDistance(
-                        effectiveParent.front,
-                        candidateFront.front
-                    )
-
                     CandidateAddition(
                         attr = attr,
                         front = candidateFront,
-                        improvement = improvement,
                         deLong = delong,
                         auc = delong.auc2
                     )

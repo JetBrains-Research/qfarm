@@ -1,8 +1,12 @@
 package org.jetbrains.bio.qfarm.output.tree
 
+/**
+ * Fill colour of a node in full_tree.svg: root blue, not significant red; significant nodes are
+ * shaded from light to orange by their AUC, scaled over the AUCs of the significant nodes.
+ */
 fun nodeFillColor(
     node: RuleTreeNode,
-    cumulativeImprovement: Map<RuleTreeNode, Double>
+    aucs: Map<RuleTreeNode, Double>
 ): String {
 
     if (node.additionAttrIndex == null) {
@@ -13,14 +17,14 @@ fun nodeFillColor(
         return "#FFCCCC80"
     }
 
-    val values = cumulativeImprovement.values.filter { it > 0 }
+    val values = aucs.filterKeys { isSignificant(it) != false }.values
 
     val min = values.minOrNull() ?: 0.0
     val max = values.maxOrNull() ?: 1.0
 
     val range = (max - min).takeIf { it > 0 } ?: 1.0
 
-    val t = ((cumulativeImprovement[node] ?: 0.0) - min) / range
+    val t = (((aucs[node] ?: min) - min) / range).coerceIn(0.0, 1.0)
 
     fun lerp(a: Int, b: Int): Int =
         a + (t * (b - a)).toInt()

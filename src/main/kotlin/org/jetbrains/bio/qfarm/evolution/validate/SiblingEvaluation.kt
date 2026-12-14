@@ -5,7 +5,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.bio.qfarm.datasetWithHeader
-import org.jetbrains.bio.qfarm.evaluation.fronts.frontDistance
 import org.jetbrains.bio.qfarm.evaluation.random.RandomAucBaseline
 import org.jetbrains.bio.qfarm.evaluation.random.bonferroniCorrect
 import org.jetbrains.bio.qfarm.evaluation.random.empiricalAucPValueGreater
@@ -160,18 +159,9 @@ private fun evaluateOne(
             null
         }
 
-    val improvement =
-        parent.scored?.let {
-            frontDistance(
-                it.front,
-                front.front
-            )
-        } ?: 0.0
-
     val meta =
         mapOf(
             "depth" to decoded.attrs.size,
-            "improvement" to improvement,
 
             "deLong" to delong,
 

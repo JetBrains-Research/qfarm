@@ -25,7 +25,7 @@ import java.io.File
 import java.security.MessageDigest
 import java.time.Instant
 
-const val TREE_JSON_SCHEMA_VERSION = 10
+const val TREE_JSON_SCHEMA_VERSION = 11
 
 /** Node key: same stem as the front_plots/<key>_pf.html files. */
 private fun nodeKey(path: List<Int>): String = attrsToFileName(path)
@@ -201,8 +201,6 @@ private fun nodeJson(
     } ?: JsonNull)
     put("random_auc_p", num(meta["randomAucP"] as? Double))
     put("random_auc_p_adjusted", num(meta["randomAucAdjustedP"] as? Double))
-    put("delta_area", num(meta["deltaArea"] as? Double))
-    put("total_area", num(meta["totalArea"] as? Double))
     val ruleEpochs = step.scoredFront.evolution?.ruleEpochs?.takeIf { it.size == front.size() }
 
     put("n_rules", front.size())

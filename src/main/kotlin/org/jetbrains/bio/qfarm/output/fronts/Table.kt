@@ -13,7 +13,7 @@ fun writeCsv(rows: List<ExportRuleRow>, file: File) {
     file.bufferedWriter().use { w ->
 
         // 🔹 New header (clean + ordered)
-        w.appendLine("nID,pnID,rule,p_value,auc,area,plots")
+        w.appendLine("nID,pnID,rule,p_value,auc,plots")
 
         for (r in rows) {
 
@@ -26,7 +26,6 @@ fun writeCsv(rows: List<ExportRuleRow>, file: File) {
                     escapeCsv(r.rule),
                     r.pValue ?: "",
                     r.auc ?: "",
-                    r.area ?: "",
                     escapeCsv(plots)
                 ).joinToString(",")
             )
