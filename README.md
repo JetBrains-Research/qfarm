@@ -443,13 +443,13 @@ Population size used in the **full evolution phase**.
 `--evo-full-gen` (default: 500)  
 Number of generations for the full evolution phase. 
 
-`--evo-cheap-gen` and `--evo-full-gen` are the maximum: each evolution usually ends earlier through the stop criterion below.
+`--evo-cheap-gen` and `--evo-full-gen` are the maximum of every run: each run usually ends earlier through the stop criterion below. With online epochs (see Multimodality) every epoch is a run of its own, with its own cap and stop criterion, so one evolution runs at most `--max-epochs` × `--evo-full-gen` generations (`--max-epochs-cheap` × `--evo-cheap-gen` for cheap ones). `tree.jsonl` reports the cap per epoch (`max_generations`), the total over the epochs (`generations`) and the number of epochs (`epochs_run`).
 
 ---
 
 ### Stop criterion
 
-Rudenko and Schoenauer (2004). Every evolution ends by this criterion; `--evo-cheap-gen` and `--evo-full-gen` stay the cap. For every generation, d is the largest crowding distance among the first-front individuals. An evolution (cheap or full) stops once the standard deviation of d over the last `--stop-window` generations is at most
+Rudenko and Schoenauer (2004). Every evolution run (each online epoch) ends by this criterion; `--evo-cheap-gen` and `--evo-full-gen` stay the cap of each run. For every generation, d is the largest crowding distance among the first-front individuals. An evolution (cheap or full) stops once the standard deviation of d over the last `--stop-window` generations is at most
 
 ```text
 limit = max(stop-std-limit, stop-std-per-pop / population)
@@ -511,12 +511,12 @@ A node reports every rule of its full evolution (after removing copies, see `--d
 Ridge of the logistic fit behind `--roc-score fitted`.
 
 `--level1-score` (default: `count`)  
-Score of the level-1 random-AUC test: `count` (number of covering rules, with a count baseline) or `same` (the `--roc-score`; with `fitted`, the baseline refits the weights on every shuffle's windows, so both carry the same in-sample optimism). The count statistic has a tighter null distribution, so weak single attributes keep their power; with the fitted score they were lost on noisy data.
+Score of the level-1 random-AUC test: `count` (number of covering rules, with a count baseline) or `same` (the `--roc-score`; with `fitted`, the baseline refits the weights on every shuffle's windows, so both carry the same in-sample optimism). The count statistic has a tighter null distribution, so weak single attributes keep their power; with the fitted score they were lost on noisy data. Only the test uses this score: the node's reported `auc` is always the AUC of its `--roc-score` score (the one its children are compared against), and `tree.jsonl` keeps the tested AUC in `test_auc`.
 
 `--cheap-score` (default: `same`)  
 How cheap candidates are ranked: `same` (the `--roc-score` of the full evolutions, on all rules of the cheap front) or `count` (number of covering rules).
 
-`tree.jsonl` (schema 11; schema 11 dropped `delta_area` / `total_area`): `node.rules[].weight` is each rule's fitted weight, and `node.final_front` records the score, the intercept and the fit status (`fit_converged`, `fit_kkt`, `fit_fallback`; `null` with `count`). The settings are written to `log.jsonl` (restored by `validate`) and to `tree.jsonl` (`final_front`).
+`tree.jsonl` (schema 11; schema 11 dropped `delta_area` / `total_area`, added `test_auc` and reports the `--roc-score` AUC as `auc` at depth 1 too): `node.rules[].weight` is each rule's fitted weight, and `node.final_front` records the score, the intercept and the fit status (`fit_converged`, `fit_kkt`, `fit_fallback`; `null` with `count`). The settings are written to `log.jsonl` (restored by `validate`) and to `tree.jsonl` (`final_front`).
 
 ---
 
@@ -618,7 +618,10 @@ The `analyze` command post-processes a finished `search` run. It reads the run's
 
 1. **Scores**: for every node, the score of each donor (dataset row) is the number of the
    node's own rules covering it (closed intervals, exact bounds). Every rule's TP/FP is
-   recounted and checked against `tree.jsonl`.
+   recounted and checked against `tree.jsonl`. The node AUC (`auc_node_rules`) uses the
+   node's own score, so it matches the stored `auc`: with `--roc-score fitted` and
+   `--roc-comp c` it is the sum of the rules' `weight`s; otherwise the count
+   (`auc_score` says which, `auc_count` is always the count AUC).
 2. **Pairwise agreement** between all node pairs, per class (positive = inside the RHS
    range, negative = outside), at two operating points: `score >= --flag-score-min`
    and "top `--flag-top-frac` of donors". Metrics: Jaccard, positive/negative specific
@@ -781,7 +784,10 @@ Both `search` and `validate` commands produce a full set of result files inside 
 - `validation_summary.txt`  
   **Produced only by the `validate` command.**  
   Main validation report. Includes:
-  - ROC p-values  
+  - ROC p-values: at depth 1 the random-AUC baseline p-value, Bonferroni-adjusted for the
+    number of depth-1 rules validated (the tests actually run on the new data; `search`
+    divides by the number of depth-1 candidates it evolved, so the two can differ for the
+    same AUC); below depth 1 the one-sided DeLong p-value against the parent, not adjusted  
   - DIST values  
   - Failure reasons (`MISSING`, `DIST_FAIL`, `ROC_FAIL`, `PARENT_FAIL`)  
   - Visual rule plots  
@@ -825,12 +831,15 @@ Both `search` and `validate` commands produce a full set of result files inside 
     `key` (the `front_plots/<key>_pf.html` stem, e.g. `X3_AND_X1`), `nID` (id in
     `final_rules_table.csv`), `parent_key` (`null` at depth 1), `depth`, `attributes`
     (in the order added), `children`, `test` (`random_auc_baseline` at depth 1,
-    `delong` otherwise), `auc`, `parent_auc`, `delong` (`z`, `p_one_sided`,
-    `p_two_sided`, `var_parent`, `var_child`, `covariance`), `random_auc_p`,
+    `delong` otherwise), `auc` (AUC of the node's `--roc-score` score, at every depth),
+    `parent_auc`, `delong` (`z`, `p_one_sided`,
+    `p_two_sided`, `var_parent`, `var_child`, `covariance`), `test_auc` (depth 1:
+    the AUC the random-baseline test used, see `--level1-score`), `random_auc_p`,
     `random_auc_p_adjusted`, `n_rules`, `rules`,
     `evolution` (the node's full evolution: `phase`, `population_size`,
-    `max_generations`, `generations`, `seconds`, `evolve_seconds`,
-    `stop_generation`, `dedupe_final_removed`) and `final_front` (score, intercept,
+    `max_generations` (cap per epoch), `generations` (total over the epochs),
+    `epochs_run`, `seconds`, `evolve_seconds`,
+    `stop_generation` (epoch 1), `dedupe_final_removed`) and `final_front` (score, intercept,
     fit status; `null` with `--roc-score count`).
   - `"type": "summary"` (last line): `runName`, `totalRuntimeSeconds`, `evolutions`
     (count, generations and seconds summed per phase, CHEAP and FULL), `epochs`

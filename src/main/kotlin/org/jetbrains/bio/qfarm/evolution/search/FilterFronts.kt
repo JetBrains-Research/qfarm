@@ -32,6 +32,7 @@ fun filterCandidates(
                 println(
                     "$RED 🛑 FILTERED OUT ${columnNames[c.attr]}  |  " +
                             "AUC=${"%.4f".format(c.auc)}  |  " +
+                            "test AUC=${"%.4f".format(c.testAuc)}  |  " +
                             "raw p=${"%.4g".format(c.randomAucP)}  |  " +
                             "Bonferroni p=${"%.4g".format(c.randomAucAdjustedP)} $RESET"
                 )

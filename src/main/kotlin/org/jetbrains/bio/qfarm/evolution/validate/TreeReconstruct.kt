@@ -32,6 +32,8 @@ fun reevaluateTree(
     val failureMap =
         mutableMapOf<List<Int>, String>()
 
+    // Bonferroni divisor of the level-1 test: the depth-1 rules validated (the tests run on the new data),
+    // deliberately not search's number of evolved depth-1 candidates (README, validation_summary.txt)
     val level1TestCount =
         rows.count { row ->
             row.rule.size == 1

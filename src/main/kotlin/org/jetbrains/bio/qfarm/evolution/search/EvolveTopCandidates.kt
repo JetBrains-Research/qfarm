@@ -25,8 +25,11 @@ data class CandidateAddition(
     // depth > 1
     val deLong: DeLongResult? = null,
 
-    // level 1
+    /** AUC of the node's own scores (the --roc-score of the full evolution), at every depth. */
     val auc: Double? = null,
+
+    // level 1: AUC the random-baseline test used (count score with --level1-score count)
+    val testAuc: Double? = null,
     val randomAucP: Double? = null,
     val randomAucAdjustedP: Double? = null,
     val randomAucPass: Boolean? = null
@@ -81,17 +84,15 @@ fun evaluateAllAdditions(
 
                 if (isLevel1) {
 
+                    // reported AUC: the node's own scores; the children compare against these
+                    val auc = AUC.compute(labels, candidateFront.scores)
                     // --level1-score count: the level-1 test uses the count score (as its baseline does)
-                    val level1Scores = if (org.jetbrains.bio.qfarm.params.finalFrontParams.level1Count)
-                        org.jetbrains.bio.qfarm.evaluation.fronts.computeFrontScores(candidateFront.front)
-                    else candidateFront.scores
-                    val auc = AUC.compute(
-                        labels,
-                        level1Scores
-                    )
+                    val testAuc = if (org.jetbrains.bio.qfarm.params.finalFrontParams.level1Count)
+                        AUC.compute(labels, org.jetbrains.bio.qfarm.evaluation.fronts.computeFrontScores(candidateFront.front))
+                    else auc
 
                     val rawP = empiricalAucPValueGreater(
-                        observedAuc = auc,
+                        observedAuc = testAuc,
                         randomAucs = RandomAucBaseline.aucs
                     )
 
@@ -105,6 +106,7 @@ fun evaluateAllAdditions(
                         front = candidateFront,
                         deLong = null,
                         auc = auc,
+                        testAuc = testAuc,
                         randomAucP = rawP,
                         randomAucAdjustedP = adjustedP,
                         randomAucPass = adjustedP < hp.alphaThreshold
@@ -134,8 +136,8 @@ fun evaluateAllAdditions(
         }.awaitAll()
     }
 
-    // keep ordering for stable traversal
+    // keep ordering for stable traversal; level 1 is ordered by the test AUC (as before)
     return results.sortedByDescending {
-        it.auc ?: Double.NEGATIVE_INFINITY
+        it.testAuc ?: it.auc ?: Double.NEGATIVE_INFINITY
     }
 }

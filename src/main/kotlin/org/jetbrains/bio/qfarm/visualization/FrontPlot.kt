@@ -60,8 +60,10 @@ fun renderFrontPlots(
 
             RandomAucBaseline.requireReady()
 
+            // the histogram is the test: the observed AUC is the one tested against the baseline
             val childAuc =
-                (meta["auc"] as? Double)
+                (meta["testAuc"] as? Double)
+                    ?: (meta["auc"] as? Double)
                     ?: AUC.compute(datasetWithHeader.labels, childScoredFront.scores)
 
             val rawP = meta["randomAucP"] as? Double
@@ -72,7 +74,12 @@ fun renderFrontPlots(
                 observedAuc = childAuc,
                 title = buildString {
                     appendLine("Level-1 random AUC baseline")
-                    append("Child AUC=%.4f".format(childAuc))
+                    val nodeAuc = meta["auc"] as? Double
+                    if (nodeAuc != null && nodeAuc != childAuc) {
+                        append("Test AUC (count)=%.4f | node AUC=%.4f".format(childAuc, nodeAuc))
+                    } else {
+                        append("Child AUC=%.4f".format(childAuc))
+                    }
 
                     if (rawP != null) {
                         append(" | raw p=%.4g".format(rawP))

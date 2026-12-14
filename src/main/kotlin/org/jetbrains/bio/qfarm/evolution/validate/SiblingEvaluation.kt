@@ -115,17 +115,22 @@ private fun evaluateOne(
             null
         }
 
+    // reported AUC: the node's own scores (what its children compare against)
     val auc =
         if (isLevel1) {
-            AUC.compute(
-                datasetWithHeader.labels,
-                if (org.jetbrains.bio.qfarm.params.finalFrontParams.level1Count)
-                    org.jetbrains.bio.qfarm.evaluation.fronts.computeFrontScores(front.front)
-                else front.scores
-            )
+            AUC.compute(datasetWithHeader.labels, front.scores)
         } else {
             delong?.auc2
         }
+
+    // level 1: AUC of the random-baseline test (count score with --level1-score count)
+    val testAuc =
+        if (isLevel1 && org.jetbrains.bio.qfarm.params.finalFrontParams.level1Count) {
+            AUC.compute(
+                datasetWithHeader.labels,
+                org.jetbrains.bio.qfarm.evaluation.fronts.computeFrontScores(front.front)
+            )
+        } else if (isLevel1) auc else null
 
     val randomAucP =
         if (isLevel1) {
@@ -133,7 +138,7 @@ private fun evaluateOne(
 
             empiricalAucPValueGreater(
                 observedAuc =
-                    auc
+                    testAuc
                         ?: error(
                             "Missing level-1 AUC"
                         ),
@@ -166,6 +171,7 @@ private fun evaluateOne(
             "deLong" to delong,
 
             "auc" to auc,
+            "testAuc" to testAuc,
             "randomAucP" to randomAucP,
             "randomAucAdjustedP" to
                     randomAucAdjustedP

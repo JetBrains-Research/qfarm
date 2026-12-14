@@ -103,6 +103,12 @@ fun writeTxtValidated(
                     "RHS: $rhs"
         )
 
+        val nLevel1 = originalRows.count { it.rule.size == 1 }
+        w.appendLine(
+            "ROC p: depth 1 = random-AUC p, Bonferroni over the $nLevel1 depth-1 rules validated " +
+                    "(search divides by the depth-1 candidates it evolved); depth 2+ = one-sided DeLong p vs the parent"
+        )
+
         w.appendLine("-".repeat(separatorWidth))
 
         // ---------------------------------------------------------------------

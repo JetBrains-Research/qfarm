@@ -96,7 +96,7 @@ class SearchCommand : CliktCommand(name = "search") {
         standard deviation of d over the last --stop-window generations is
         at most max(--stop-std-limit, --stop-std-per-pop / population),
         or at most --stop-std-fixed for every population; --evo-*-gen stays
-        the cap.
+        the cap of every run (each online epoch is a run of its own).
     """.trimIndent()
 
     // =====================================================================
@@ -255,8 +255,8 @@ class SearchCommand : CliktCommand(name = "search") {
         "--evo-cheap-gen",
         metavar = "COUNT",
         help = """
-            Number of generations in the initial cheap evolution phase.
-            Default: ${hp.maxGenCheap}.
+            Maximum generations of a cheap evolution run, per online epoch
+            (at most --max-epochs-cheap x COUNT in total). Default: ${hp.maxGenCheap}.
         """.trimIndent()
     ).int()
 
@@ -273,8 +273,8 @@ class SearchCommand : CliktCommand(name = "search") {
         "--evo-full-gen",
         metavar = "COUNT",
         help = """
-            Number of generations in the full evolution phase.
-            Default: ${hp.maxGenFull}.
+            Maximum generations of a full evolution run, per online epoch
+            (at most --max-epochs x COUNT in total). Default: ${hp.maxGenFull}.
         """.trimIndent()
     ).int()
 

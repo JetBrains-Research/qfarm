@@ -101,8 +101,10 @@ fun writeTreeJsonl(
             )
             put(
                 "evolution",
-                "node.evolution: the FULL evolution that produced the node's front. generations < max_generations " +
-                        "only when the stop criterion ended it; stop_generation is the generation of epoch 1 on which the " +
+                "node.evolution: the FULL evolution that produced the node's front. max_generations is the cap of " +
+                        "every epoch (each online epoch is a run with its own cap and stop criterion); generations is the " +
+                        "total over the epochs_run epochs, so it can exceed max_generations (at most epochs_run x " +
+                        "max_generations); stop_generation is the generation of epoch 1 on which the " +
                         "criterion fired (null if never). seconds: wall-clock time of the evolution (evolutions run in " +
                         "parallel); evolve_seconds: Jenetics engine time only. " +
                         "summary.evolutions: the same summed per phase over all evolutions of the run, retained or not."
@@ -199,6 +201,7 @@ private fun nodeJson(
             put("covariance", num(d.covariance))
         }
     } ?: JsonNull)
+    put("test_auc", num(meta["testAuc"] as? Double))
     put("random_auc_p", num(meta["randomAucP"] as? Double))
     put("random_auc_p_adjusted", num(meta["randomAucAdjustedP"] as? Double))
     val ruleEpochs = step.scoredFront.evolution?.ruleEpochs?.takeIf { it.size == front.size() }
@@ -261,6 +264,7 @@ private fun evolutionJson(e: EvolutionStats): JsonObject = buildJsonObject {
     put("population_size", e.populationSize)
     put("max_generations", e.maxGenerations)
     put("generations", e.generations)
+    put("epochs_run", e.epochs?.epochsRun ?: 1)
     put("seconds", num(e.seconds))
     put("evolve_seconds", num(e.evolveSeconds))
     put("stop_generation", e.stopGeneration)

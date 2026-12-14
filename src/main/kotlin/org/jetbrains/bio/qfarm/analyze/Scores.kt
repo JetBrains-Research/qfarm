@@ -8,7 +8,8 @@ import java.io.File
 
 class Condition(val attribute: String, val lo: Double, val hi: Double)
 
-class Rule(val id: Int, val tp: Int, val fp: Int, val conditions: List<Condition>)
+/** [weight]: fitted weight of the rule (tree.jsonl rules[].weight); null with the count score or in old trees. */
+class Rule(val id: Int, val tp: Int, val fp: Int, val conditions: List<Condition>, val weight: Double? = null)
 
 class TreeNode(
     val key: String,
@@ -44,6 +45,7 @@ fun loadTreeJsonl(file: File): TreeRun {
                     id = ro["rule_id"].str!!.toInt(),
                     tp = ro["tp"].str!!.toInt(),
                     fp = ro["fp"].str!!.toInt(),
+                    weight = ro["weight"].dbl,
                     conditions = ro["conditions"]!!.jsonArray.map { c ->
                         val co = c.jsonObject
                         Condition(co["attribute"].str!!, co["lo"].dbl!!, co["hi"].dbl!!)
@@ -104,8 +106,15 @@ fun computeScores(run: TreeRun, dataPath: String, out: File): NodeScores {
     val nodeRows = mutableListOf<Map<String, Any?>>()
     val labels = IntArray(y.size) { if (y[it]) 1 else 0 }
 
+    // node AUC with the node's own score, as stored: FITTED = sum of the weights of the covering rules
+    // (exact with rocComparison CHILD; MERGE / CHILD_PLUS_PARENT refit on rules not exported, so the count is used)
+    val fittedRun = run.meta["final_front"]?.jsonObject?.get("score").str == "FITTED" &&
+            (run.meta["parameters"]?.jsonObject?.get("rocComparison").str ?: "CHILD") == "CHILD"
+
     val scores = run.nodes.map { node ->
         val score = IntArray(rows.size)
+        val fitted = DoubleArray(rows.size)
+        val useFitted = fittedRun && node.rules.isNotEmpty() && node.rules.all { it.weight != null }
         var exact = 0
         for (rule in node.rules) {
             val idx = rule.conditions.map { col[it.attribute] ?: error("Attribute ${it.attribute} not in $dataPath") }
@@ -118,6 +127,7 @@ fun computeScores(run: TreeRun, dataPath: String, out: File): NodeScores {
                 }
                 if (covered) {
                     score[r]++
+                    if (useFitted) fitted[r] += rule.weight!!
                     if (y[r]) tp++ else fp++
                 }
             }
@@ -128,11 +138,13 @@ fun computeScores(run: TreeRun, dataPath: String, out: File): NodeScores {
                 "tp_recount" to tp, "fp_recount" to fp, "status" to if (ok) "exact" else "mismatch"
             )
         }
-        val auc = AUC.compute(labels, DoubleArray(score.size) { score[it].toDouble() })
+        val aucCount = AUC.compute(labels, DoubleArray(score.size) { score[it].toDouble() })
+        val auc = if (useFitted) AUC.compute(labels, fitted) else aucCount
         nodeRows += linkedMapOf(
             "node_key" to node.key, "nID" to node.nId, "n_rules" to node.rules.size,
             "rules_exact" to exact, "rules_mismatch" to node.rules.size - exact,
-            "auc_node_rules" to auc, "auc_stored" to node.auc,
+            "auc_node_rules" to auc, "auc_score" to if (useFitted) "fitted" else "count",
+            "auc_count" to aucCount, "auc_stored" to node.auc,
             "max_score" to score.max(), "frac_covered" to score.count { it > 0 }.toDouble() / score.size
         )
         println("%-40s rules exact %d/%d, AUC %.4f (stored %s)".format(node.key, exact, node.rules.size, auc, node.auc))

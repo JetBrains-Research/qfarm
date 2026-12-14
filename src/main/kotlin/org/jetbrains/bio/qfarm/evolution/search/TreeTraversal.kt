@@ -230,6 +230,7 @@ fun treeTraversal(prefix: List<Int>) {
                 "depth" to prefix.size + 1,
                 "deLong" to candidate.deLong,
                 "auc" to candidate.auc,
+                "testAuc" to candidate.testAuc,
                 "randomAucP" to candidate.randomAucP,
                 "randomAucAdjustedP" to candidate.randomAucAdjustedP,
                 "randomAucPass" to candidate.randomAucPass
