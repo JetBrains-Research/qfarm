@@ -106,7 +106,8 @@ fun writeTreeJsonl(
                         "total over the epochs_run epochs, so it can exceed max_generations (at most epochs_run x " +
                         "max_generations); stop_generation is the generation of epoch 1 on which the " +
                         "criterion fired (null if never). seconds: wall-clock time of the evolution (evolutions run in " +
-                        "parallel); evolve_seconds: Jenetics engine time only. " +
+                        "parallel); evolve_seconds: Jenetics engine time only. aged_out: rules the engine replaced by random " +
+                        "ones because they were older than parameters.maxRuleAge generations (0 = the generation cap). " +
                         "summary.evolutions: the same summed per phase over all evolutions of the run, retained or not."
             )
             put(
@@ -157,6 +158,7 @@ fun writeTreeJsonl(
                     put("generations", t.generations)
                     put("seconds", num(t.seconds))
                     put("evolve_seconds", num(t.evolveSeconds))
+                    put("aged_out", t.agedOut)
                 })
             })
             put("epochs", buildJsonObject {
@@ -269,6 +271,7 @@ private fun evolutionJson(e: EvolutionStats): JsonObject = buildJsonObject {
     put("evolve_seconds", num(e.evolveSeconds))
     put("stop_generation", e.stopGeneration)
     put("dedupe_final_removed", e.dedupeFinalRemoved)
+    put("aged_out", e.agedOut)
 }
 
 fun sha256(file: File): String? = runCatching {

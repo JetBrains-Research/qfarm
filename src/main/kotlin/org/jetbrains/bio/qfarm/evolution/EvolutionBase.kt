@@ -65,7 +65,9 @@ class EvolutionRun(
 private class EpochOutcome(
     val last: EvolutionResult<AttributeGene, Vec<DoubleArray>>,
     val monitor: StopMonitor,
-    val evolveNanos: Long
+    val evolveNanos: Long,
+    /** Rules the engine replaced for their age (Jenetics killCount), summed over the generations. */
+    val agedOut: Long
 )
 
 /**
@@ -134,6 +136,7 @@ fun runEvolution(
                         cfg.fixedAttributes
                     )
                 )
+                .maximalPhenotypeAge(if (hp.maxRuleAge <= 0) generationCount.toLong() else hp.maxRuleAge.toLong())
                 .survivorsSelector(NSGA2Selector.ofVec())
                 .offspringSelector(NSGA2Selector.ofVec())
                 .build()
@@ -175,16 +178,18 @@ fun runEvolution(
             // Engine time of every generation, including the one on which the criterion fires
             // (the stream does not emit that one, so it is counted in the predicate).
             var evolveNanos = 0L
+            var agedOut = 0L
             val lastEmitted = s
                 .limit(Predicate { result ->
                     evolveNanos += result.durations().evolveDuration().toNanos()
+                    agedOut += result.killCount()
                     !monitor.observe(result)
                 })
                 .limit(generationCount.toLong())
                 .reduce { _, b -> b }
             // the stream does not emit the generation on which the criterion fired, but the monitor has seen it
             val last = monitor.lastResult ?: lastEmitted.orElseThrow()
-            return EpochOutcome(last, monitor, evolveNanos)
+            return EpochOutcome(last, monitor, evolveNanos, agedOut)
         }
 
         val first = runStream(stream)
@@ -217,6 +222,7 @@ fun runEvolution(
                 generations = out.generations,
                 seconds = seconds,
                 evolveSeconds = (first.evolveNanos + out.evolveNanos) / 1e9,
+                agedOut = first.agedOut + out.agedOut,
                 stopGeneration = monitor.stopGeneration,
                 epochs = out.summary,
                 ruleEpochs = out.ruleEpochs
@@ -230,7 +236,8 @@ private class EpochsOutcome(
     val ruleEpochs: IntArray,
     val summary: EpochsSummary,
     val generations: Long,
-    val evolveNanos: Long
+    val evolveNanos: Long,
+    val agedOut: Long
 )
 
 /**
@@ -284,6 +291,7 @@ private fun runEpochs(
     var population = firstLast.population()
     var generation = firstLast.generation()
     var extraEvolveNanos = 0L
+    var extraAgedOut = 0L
     var aucNow = AUC.compute(labels, bestLowerBoundScores(accepted, rows, z))
     var epoch = 1
 
@@ -318,6 +326,7 @@ private fun runEpochs(
             }
             val outcome = runStream(buildEngine(true).stream(EvolutionInit.of(ISeq.of(genotypes), generation + 1)))
             extraEvolveNanos += outcome.evolveNanos
+            extraAgedOut += outcome.agedOut
             val epochGenerations = outcome.last.generation() - generation
             population = outcome.last.population()
             generation = outcome.last.generation()
@@ -358,7 +367,8 @@ private fun runEpochs(
         ruleEpochs = IntArray(accepted.size) { accepted[it].epoch },
         summary = EpochsSummary(records, tests, mm.maxEpochs),
         generations = generation,
-        evolveNanos = extraEvolveNanos
+        evolveNanos = extraEvolveNanos,
+        agedOut = extraAgedOut
     )
 }
 

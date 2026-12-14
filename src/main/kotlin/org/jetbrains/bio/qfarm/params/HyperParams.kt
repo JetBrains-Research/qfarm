@@ -9,6 +9,9 @@ data class HyperParameters(
     val maxGenCheap: Int = 100,
     val popSizeFull: Int = 500,
     val maxGenFull: Int = 500,
+    /** Jenetics maximalPhenotypeAge: rules older than this are replaced by random ones; 0 = the generation cap (none
+     *  replaced for age). 70 = the Jenetics default used before the option existed. */
+    val maxRuleAge: Int = 70,
 
     // UNIVERSAL EVOLUTION
     val probabilityMutation: Double = 0.75,
