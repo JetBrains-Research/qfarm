@@ -26,7 +26,12 @@ data class FullRuleRow(
     val deLong: DeLongResult?,
 
     /** Online epoch that found the rule (EPOCHS runs only; the column is written only then). */
-    val epoch: Int? = null
+    val epoch: Int? = null,
+
+    // depth-1 nodes: tested against the random-AUC baseline instead of DeLong (null below depth 1)
+    val nodeAuc: Double? = null,
+    val randomAucP: Double? = null,
+    val randomAucPAdjusted: Double? = null
 )
 
 fun countActiveAttributes(pt: Phenotype<AttributeGene, Vec<DoubleArray>>): Int {
@@ -49,7 +54,9 @@ fun writeFullTsv(rows: List<FullRuleRow>, file: File) {
                 "pValue","pValueTwoSided","zScore",
                 "aucParent","aucChild",
                 "varParent","varChild","covariance"
-            ).let { if (withEpoch) it + "epoch" else it }.joinToString("\t")
+            ).let { if (withEpoch) it + "epoch" else it }
+                .plus(listOf("nodeAuc", "randomAucP", "randomAucPAdjusted"))
+                .joinToString("\t")
         )
 
         for (r in rows) {
@@ -76,7 +83,10 @@ fun writeFullTsv(rows: List<FullRuleRow>, file: File) {
                     r.deLong?.variance1,
                     r.deLong?.variance2,
                     r.deLong?.covariance
-                ).let { if (withEpoch) it + (r.epoch ?: 1) else it }.joinToString("\t")
+                ).let { if (withEpoch) it + (r.epoch ?: 1) else it }
+                    .plus(listOf(r.nodeAuc, r.randomAucP, r.randomAucPAdjusted))
+                    // a missing value is an empty cell (depth-1 rows have no DeLong test, deeper rows no random-AUC test)
+                    .joinToString("\t") { it?.toString() ?: "" }
             )
         }
     }

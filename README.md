@@ -807,7 +807,7 @@ Both `search` and `validate` commands produce a full set of result files inside 
   Tabular export of fronts (attribute combinations) and their metrics. The `plots` column carries the same coloured bars.
 
 - `representative_rules_table.tsv`  
-  Selected subset of representative rules from final fronts (with an `epoch` column).
+  Selected subset of representative rules from the leaf nodes' final fronts (with an `epoch` column). `pValue` … `covariance` are the node's DeLong test against its parent; `nodeAuc`, `randomAucP` and `randomAucPAdjusted` (last columns) are filled only for depth-1 nodes, which are tested against the random-AUC baseline instead. A missing value is an empty cell.
 
 - `log.jsonl`  
   NDJSON log with detailed step-by-step execution (serves as input for validation procedure). The first line holds the hyperparameters and stop-criterion settings.

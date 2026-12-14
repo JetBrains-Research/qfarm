@@ -134,6 +134,7 @@ fun extractFullRows(
         )
 
         val deLong = nodeMeta["deLong"] as? DeLongResult
+        val randomAucP = nodeMeta["randomAucP"] as? Double
 
         FullRuleRow(
             rule = rule,
@@ -144,7 +145,10 @@ fun extractFullRows(
             confusionMetrics = m,
             deLong = deLong,
             ruleAttributes = ruleAttributes,
-            epoch = epochs?.get(idx)
+            epoch = epochs?.get(idx),
+            nodeAuc = if (randomAucP != null) nodeMeta["auc"] as? Double else null,
+            randomAucP = randomAucP,
+            randomAucPAdjusted = if (randomAucP != null) nodeMeta["randomAucAdjustedP"] as? Double else null
         )
     }
 }
