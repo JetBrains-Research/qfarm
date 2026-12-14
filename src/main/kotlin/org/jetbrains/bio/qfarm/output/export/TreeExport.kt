@@ -57,7 +57,10 @@ fun writeTreeJsonl(
     val metadata = buildJsonObject {
         put("type", "metadata")
         put("schema_version", TREE_JSON_SCHEMA_VERSION)
-        put("qfarm_commit", gitCommit())
+        // from the running jar's manifest (stamped at build time), not from the folder the run starts in
+        put("qfarm_version", org.jetbrains.bio.qfarm.util.BuildInfo.version)
+        put("qfarm_commit", org.jetbrains.bio.qfarm.util.BuildInfo.commit)
+        put("qfarm_dirty", org.jetbrains.bio.qfarm.util.BuildInfo.dirty?.let { JsonPrimitive(it) } ?: JsonNull)
         put("startedAt", startedAt.toString())
         put("parameters", Json { encodeDefaults = true }.encodeToJsonElement(hp))
         put("stop_criterion", Json { encodeDefaults = true }.encodeToJsonElement(stopParams))
@@ -288,7 +291,3 @@ fun sha256(file: File): String? = runCatching {
     md.digest().joinToString("") { "%02x".format(it) }
 }.getOrNull()
 
-private fun gitCommit(): String? = runCatching {
-    val p = ProcessBuilder("git", "rev-parse", "HEAD").redirectErrorStream(true).start()
-    p.inputStream.bufferedReader().readText().trim().takeIf { p.waitFor() == 0 }
-}.getOrNull()

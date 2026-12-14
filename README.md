@@ -827,7 +827,9 @@ Both `search` and `validate` commands produce a full set of result files inside 
   like `log.jsonl`. Doubles are written with Kotlin `Double.toString`, so they
   round-trip exactly; non-finite values are strings (`"NaN"`).
 
-  - `"type": "metadata"` (first line): `schema_version`, `qfarm_commit`, `startedAt`,
+  - `"type": "metadata"` (first line): `schema_version`, `qfarm_version` (version and build number of the jar),
+    `qfarm_commit` (git commit the jar was built from) and `qfarm_dirty` (built with uncommitted changes), all
+    read from the running jar (null when it was built without git or QFARM runs from class folders), `startedAt`,
     `parameters` (all hyperparameters), `stop_criterion` (stop settings), `multimodality`
     (multimodality settings), `final_front` (rule list and score settings), `dedupe`
     (duplicate settings), `rhs`
