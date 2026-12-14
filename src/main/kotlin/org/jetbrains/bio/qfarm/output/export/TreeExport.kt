@@ -97,7 +97,10 @@ fun writeTreeJsonl(
                         "intercept of the fit. node.rules[].weight: non-negative logistic weight of the rule (score FITTED). " +
                         "fit_converged / fit_kkt: whether the weight fit reached the optimum (largest projected-gradient " +
                         "component); fit_fallback: the fitted score ranked the training rows worse than the count score of the " +
-                        "same rules by more than fitFallbackGap, so all weights were set to 1 (the count score)."
+                        "same rules by more than fitFallbackGap, so all weights were set to 1 (the count score). fit_rules: rules " +
+                        "of the fit; with parameters.rocComparison MERGE / CHILD_PLUS_PARENT the fit (and intercept, status) is " +
+                        "the one on the parent + child (merged) rules that scores the rows, node.rules[].weight is each node " +
+                        "rule's weight in it (null when the merge dropped the rule) and the parent rules' weights are not listed."
             )
             put(
                 "evolution",
@@ -216,6 +219,7 @@ private fun nodeJson(
         put("fit_converged", s.fitConverged?.let { JsonPrimitive(it) } ?: JsonNull)
         put("fit_kkt", num(s.fitKkt))
         put("fit_fallback", s.fitFallback)
+        put("fit_rules", s.fitRules?.let { JsonPrimitive(it) } ?: JsonNull)
     } } ?: JsonNull)
 }
 
@@ -243,7 +247,7 @@ private fun rulesJson(
                 put("fn", m.fn)
                 put("objectives", JsonArray(fitness.map(::num)))
                 if (epochs != null) put("epoch", epochs[i])
-                if (weights != null) put("weight", num(weights[i]))
+                if (weights != null) put("weight", if (weights[i].isNaN()) JsonNull else num(weights[i]))
                 put("conditions", buildJsonArray {
                     for (g in lhs) if (g != null && !g.isDefault) add(buildJsonObject {
                         put("attribute", columnNames[g.attributeIndex])

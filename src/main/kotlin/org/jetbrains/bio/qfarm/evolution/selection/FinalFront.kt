@@ -58,7 +58,21 @@ data class FinalSelection(
     val fitKkt: Double? = null,
     /** The fitted score ranked the training rows clearly worse than the count score, so the count score is used (all weights 1). */
     val fitFallback: Boolean = false,
-)
+    /** Rules of the fit: the node's rules, or with --roc-comp cp / m the parent + child (merged) rules; null without a fit. */
+    val fitRules: Int? = null,
+) {
+    /**
+     * The fit of [fitted] (parent + child or merged rules, --roc-comp cp / m) reported for the node's own rules [nodeRules]:
+     * each rule gets its weight in that fit, NaN when the merge dropped it; intercept and status are the fit's.
+     */
+    fun forNodeRules(fitted: ISeq<RulePhenotype>, nodeRules: ISeq<RulePhenotype>): FinalSelection {
+        val w = weights ?: return copy(fitRules = fitted.size())
+        val index = java.util.IdentityHashMap<RulePhenotype, Int>()
+        fitted.forEachIndexed { i, r -> index.putIfAbsent(r, i) }
+        return copy(weights = DoubleArray(nodeRules.size()) { i -> index[nodeRules[i]]?.let { w[it] } ?: Double.NaN },
+            fitRules = fitted.size())
+    }
+}
 
 /** The rules of a FULL evolution's front with their fitted weights (score FITTED; no weights otherwise). */
 fun selectFinalFront(
@@ -70,7 +84,8 @@ fun selectFinalFront(
     val fit = if (n > 0 && params.score == RocScore.FITTED)
         checkedFit(RuleRows.of(front, env), IntArray(n) { it }, env.datasetWithHeader.labels, params) else null
     return FinalSelection(fit?.weights, fit?.intercept,
-        fitConverged = fit?.converged, fitKkt = fit?.kkt, fitFallback = fit?.fallback ?: false)
+        fitConverged = fit?.converged, fitKkt = fit?.kkt, fitFallback = fit?.fallback ?: false,
+        fitRules = if (fit != null) n else null)
 }
 
 /**

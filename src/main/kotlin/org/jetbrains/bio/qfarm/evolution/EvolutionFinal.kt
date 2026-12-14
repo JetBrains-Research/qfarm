@@ -82,10 +82,7 @@ fun topRange(
         return ScoredFront(front, doubleArrayOf(), run.stats)
     }
 
-    // --roc-score fitted / gain: weights of full evolutions (cheap ones are ranked below, by --cheap-score)
     val ff = finalFrontParams
-    val selection = if (phase == EvolutionPhase.FULL && ff.active)
-        selectFinalFront(front, ff, env) else null
     val stats = run.stats
 
     val rocFront = when (hp.rocComparison) {
@@ -111,8 +108,13 @@ fun topRange(
         }
     }
 
+    // --roc-score fitted / gain: weights of full evolutions, fitted once on the rules that score the rows (the node's rules
+    // with --roc-comp c, parent + child / merged rules with cp / m); cheap ones are ranked below, by --cheap-score
+    val fit = if (phase == EvolutionPhase.FULL && ff.active) selectFinalFront(rocFront, ff, env) else null
+    val selection = fit?.let { if (rocFront === front) it else it.forNodeRules(rocFront, front) }
+
     val scores = when {
-        selection != null -> finalScores(rocFront, ff, weights = selection.weights?.takeIf { rocFront === front }, env = env)
+        fit != null -> finalScores(rocFront, ff, weights = fit.weights, env = env)
         // --cheap-score same: cheap candidates ranked with the full evolutions' score (all rules)
         phase == EvolutionPhase.CHEAP && ff.cheapScore && ff.score != org.jetbrains.bio.qfarm.params.RocScore.COUNT ->
             finalScores(rocFront, ff, env = env)
