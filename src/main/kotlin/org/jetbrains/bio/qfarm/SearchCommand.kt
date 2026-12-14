@@ -389,8 +389,8 @@ class SearchCommand : CliktCommand(name = "search") {
         metavar = "on|off",
         help = """
             Also remove duplicate rules (--dedupe) from the final fronts of
-            cheap evolutions, before they are scored and ranked. off (default):
-            cheap fronts are kept as they are.
+            cheap evolutions, before they are scored and ranked. on (default);
+            off: cheap fronts are kept as they are (earlier versions).
         """.trimIndent()
     ).choice("on", "off")
 

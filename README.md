@@ -525,10 +525,10 @@ How cheap candidates are ranked: `same` (the `--roc-score` of the full evolution
 ### Duplicate rules
 
 `--dedupe` (default: `rows`)  
-`rows`: rules of a full evolution's final front that select exactly the same rows are reduced to one, once, after the evolution. Among them the rule of the earliest epoch, then with the fewest conditions, then with the best Wilson lower bound is kept. `off`: keep all. Cheap evolutions are not affected unless `--dedupe-cheap on`. Other duplicate keys and cleaning in every generation were studied and dropped: they changed no decision and cost 6% to 3 times more time.
+`rows`: rules of a full evolution's final front that select exactly the same rows are reduced to one, once, after the evolution. Among them the rule of the earliest epoch, then with the fewest conditions, then with the best Wilson lower bound is kept. `off`: keep all. The final fronts of cheap evolutions are cleaned too, unless `--dedupe-cheap off`. Other duplicate keys and cleaning in every generation were studied and dropped: they changed no decision and cost 6% to 3 times more time.
 
-`--dedupe-cheap` (default: `off`)  
-`on`: the final fronts of cheap evolutions are cleaned the same way (same `--dedupe` key) before they are scored and ranked. With the fitted score copies hardly change the ranking (identical rules share one weight); with count scores every copy counts again.
+`--dedupe-cheap` (default: `on`)  
+`on`: the final fronts of cheap evolutions are cleaned the same way (same `--dedupe` key) before they are scored and ranked. `off`: cheap fronts are kept as they are (versions before this option). With the fitted score copies hardly change the ranking (identical rules share one weight); with count scores every copy counts again. A comparison over 60 runs found no significant change in the trees or the runtime with the default settings. With `--dedupe off` nothing is cleaned, cheap fronts included.
 
 `tree.jsonl` records the settings (`dedupe`, including `cheap`) and per node `evolution.dedupe_final_removed`.
 
