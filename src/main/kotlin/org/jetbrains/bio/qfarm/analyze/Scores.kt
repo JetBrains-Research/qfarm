@@ -107,7 +107,7 @@ fun computeScores(run: TreeRun, dataPath: String, out: File): NodeScores {
     val labels = IntArray(y.size) { if (y[it]) 1 else 0 }
 
     // node AUC with the node's own score, as stored: FITTED = sum of the weights of the covering rules
-    // (exact with rocComparison CHILD; MERGE / CHILD_PLUS_PARENT refit on rules not exported, so the count is used)
+    // (exact with rocComparison CHILD; MERGE refits on rules not exported, so the count is used)
     val fittedRun = run.meta["final_front"]?.jsonObject?.get("score").str == "FITTED" &&
             (run.meta["parameters"]?.jsonObject?.get("rocComparison").str ?: "CHILD") == "CHILD"
 

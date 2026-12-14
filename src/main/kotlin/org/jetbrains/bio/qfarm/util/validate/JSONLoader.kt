@@ -40,6 +40,10 @@ fun loadRulesJson(path: String): LoadedRulesFile {
 
                 "metadata" -> {
                     metadata = json.decodeFromJsonElement<RunMetadata>(obj)
+                    val roc = obj["hyperparameters"]?.jsonObject?.get("rocComparison")?.jsonPrimitive?.content
+                    if (roc == "CHILD_PLUS_PARENT") {
+                        println("[note] This run used --roc-comp cp, which was removed; it is validated with c (child only).")
+                    }
                 }
 
                 "rule" -> {

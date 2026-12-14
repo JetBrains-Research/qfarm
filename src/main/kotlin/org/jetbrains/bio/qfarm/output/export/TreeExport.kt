@@ -83,7 +83,7 @@ fun writeTreeJsonl(
             put("nan", "rows with NaN RHS are dropped at load; NaN in an LHS attribute used by a rule aborts the run")
             put("roc_scores", "per-row score over the rule set given by parameters.rocComparison: metadata.final_front.score " +
                     "COUNT = number of covering rules; GAIN = confidence of the covering rule with the smallest support (base " +
-                    "rate if none); FITTED = sum of node.rules[].weight of the covering rules (MERGE / CHILD_PLUS_PARENT: " +
+                    "rate if none); FITTED = sum of node.rules[].weight of the covering rules (MERGE: " +
                     "weights refitted on the combined rules)")
             put(
                 "dedupe",

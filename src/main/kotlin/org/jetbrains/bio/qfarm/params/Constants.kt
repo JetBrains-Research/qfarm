@@ -13,7 +13,6 @@ const val DISCRETE_MAX_DISTINCT = 16
 
 enum class RocComparisonMode {
     CHILD,
-    CHILD_PLUS_PARENT,
     MERGE
 }
 

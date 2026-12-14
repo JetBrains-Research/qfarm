@@ -444,8 +444,7 @@ class SearchCommand : CliktCommand(name = "search") {
         "--roc-comp",
         metavar = "MODE",
         help = """
-            ROC comparison mode: c = child only, cp = child plus parent,
-            m = merged Pareto front. Default: ${rocModeCode(hp.rocComparison)}.
+            ROC comparison mode: c = child only, m = merged Pareto front. Default: ${rocModeCode(hp.rocComparison)}.
         """.trimIndent()
     )
 
@@ -646,7 +645,6 @@ class SearchCommand : CliktCommand(name = "search") {
     private fun rocModeCode(mode: RocComparisonMode): String =
         when (mode) {
             RocComparisonMode.CHILD -> "c"
-            RocComparisonMode.CHILD_PLUS_PARENT -> "cp"
             RocComparisonMode.MERGE -> "m"
         }
 
@@ -659,12 +657,10 @@ class SearchCommand : CliktCommand(name = "search") {
             "c", "child" ->
                 RocComparisonMode.CHILD
 
-            "cp",
-            "child-parent",
-            "child-plus-parent",
-            "child+parent",
-            "both" ->
-                RocComparisonMode.CHILD_PLUS_PARENT
+            "cp", "child-parent", "child-plus-parent", "child+parent", "both" -> throw UsageError(
+                "--roc-comp cp (child plus parent) was removed: refitting the parent's rules together with the child's " +
+                        "always favours the child, so DeLong p-values were not valid. Use c or m."
+            )
 
             "m", "merge" ->
                 RocComparisonMode.MERGE
@@ -672,7 +668,6 @@ class SearchCommand : CliktCommand(name = "search") {
             else -> throw UsageError(
                 "Invalid --roc-comp value '$value'. Use one of:\n" +
                         "  c   child only\n" +
-                        "  cp  child plus parent\n" +
                         "  m   merged Pareto front"
             )
         }

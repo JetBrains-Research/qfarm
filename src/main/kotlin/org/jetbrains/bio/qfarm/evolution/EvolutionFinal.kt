@@ -93,14 +93,6 @@ fun topRange(
             front
         }
 
-        RocComparisonMode.CHILD_PLUS_PARENT -> {
-            if (parentFront == null || parentFront.isEmpty) {
-                front
-            } else {
-                parentFront.append(front)
-            }
-        }
-
         RocComparisonMode.MERGE -> {
             if (parentFront == null || parentFront.isEmpty) {
                 front
