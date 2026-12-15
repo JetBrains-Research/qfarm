@@ -26,7 +26,13 @@ fun shortName(node: TreeNode): String = node.attributes.joinToString(" + ") { a 
     parts.joinToString("_")
 }
 
-private fun sub(d: Array<DoubleArray>, idx: IntArray) = Array(idx.size) { i -> DoubleArray(idx.size) { j -> d[idx[i]][idx[j]] } }
+/** [size] of [rows] drawn at random without replacement (seeded, its own generator), in their original order. */
+private fun sampleDonors(rows: IntArray, size: Int, seed: Long): IntArray {
+    val a = rows.copyOf()
+    val r = SplittableRandom(seed xor 0x5DEECE66DL)
+    for (i in 0 until size) { val j = i + r.nextInt(a.size - i); val t = a[i]; a[i] = a[j]; a[j] = t }
+    return a.copyOf(size).also { it.sort() }
+}
 
 private fun zScoreColumns(x: Array<DoubleArray>): Array<DoubleArray> {
     val cols = x.firstOrNull()?.size ?: 0
@@ -58,17 +64,27 @@ private fun writeMatrix(file: File, keys: List<String>, m: Array<DoubleArray>) =
 fun clusterDonors(
     sc: NodeScores, cls: String, transformName: String, linkageName: String,
     minClusterSize: Int, minClusterFrac: Double, scoreMin: Int, topFrac: Double?,
-    p: ClusterParams, out: File
+    p: ClusterParams, out: File, floatDistances: Boolean = false, maxDonors: Int = 0
 ) {
-    val rows = sc.indicesOf(cls == "positive")
+    val all = sc.indicesOf(cls == "positive")
+    val rows = if (maxDonors in 1 until all.size) sampleDonors(all, maxDonors, p.seed) else all
+    if (rows.size < all.size) println("donor clustering, $cls: ${all.size} donors, a random sample of ${rows.size} is clustered (--donor-max)")
+    val need = 2 * DistMatrix.bytes(rows.size, floatDistances)   // the distance matrix and the clustering's working copy
+    val heap = Runtime.getRuntime().maxMemory()
+    if (rows.size > DistMatrix.MAX_POINTS || need > heap) {
+        println("donor clustering, $cls: ${rows.size} donors need about %.1f GB for the distances, the Java heap allows %.1f GB; skipped. "
+            .format(need / 1e9, heap / 1e9) + "Use --donor-max to cluster a sample, --donor-float to halve the memory, or a larger heap (java -Xmx...).")
+        return
+    }
     val nodes = sc.nodes
     val raw = Array(rows.size) { r -> DoubleArray(nodes.size) { sc.scores[it][rows[r]].toDouble() } }
     val z = transform(raw, transformName)
-    val d = euclid(z)
+    val d = DistMatrix.euclid(z, floatDistances)
     val n = rows.size
     val minSize = max(minClusterSize, ceil(minClusterFrac * n).toInt())
     val rng = SplittableRandom(p.seed)
-    println("donor clustering, $cls: $n donors, ${nodes.size} nodes, min cluster size $minSize")
+    println("donor clustering, $cls: $n donors, ${nodes.size} nodes, min cluster size $minSize" +
+            if (floatDistances) ", distances stored as floats (--donor-float)" else "")
 
     val tree = linkage(d, linkageName)
     val kRows = mutableListOf<Map<String, Any?>>()
@@ -79,7 +95,7 @@ fun clusterDonors(
         val lab = IntArray(n) { if (sizes.getValue(cut[it]) >= minSize) cut[it] else 0 }
         val real = lab.indices.filter { lab[it] > 0 }.toIntArray()
         val nReal = real.map { lab[it] }.distinct().size
-        val s = if (nReal >= 2) silhouette(sub(d, real), IntArray(real.size) { lab[real[it]] }) else Double.NaN
+        val s = if (nReal >= 2) silhouette(d, IntArray(real.size) { lab[real[it]] }, real) else Double.NaN
         kRows += linkedMapOf("k_cut" to k, "clusters_kept" to nReal, "outlier_donors" to n - real.size, "silhouette" to s)
         if (nReal >= 2 && (best == null || s > best.first || p.kFixed != null)) best = Triple(s, k, lab)
     }
@@ -97,7 +113,7 @@ fun clusterDonors(
     val stabCnt = IntArray(ids.size)
     repeat(p.bootstraps) {
         val idx = IntArray(n) { rng.nextInt(n) }.distinct().sorted().toIntArray()
-        val lb = linkage(sub(d, idx), linkageName).cut(k)
+        val lb = linkage(d.sub(idx), linkageName, inPlace = true).cut(k)
         val byQ = lb.indices.groupBy { lb[it] }.values.map { it.toSet() }
         for ((ci, c) in ids.withIndex()) {
             val a = idx.indices.filter { lab[idx[it]] == c }.toSet()

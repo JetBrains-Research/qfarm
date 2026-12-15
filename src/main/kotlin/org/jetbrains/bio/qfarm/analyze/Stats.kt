@@ -133,18 +133,41 @@ fun bh(p: DoubleArray): DoubleArray {
 }
 
 /** Mean silhouette over a full distance matrix (port of the Python helper). */
-fun silhouette(d: Array<DoubleArray>, labels: IntArray): Double {
+fun silhouette(d: Array<DoubleArray>, labels: IntArray): Double = silhouette(DistMatrix.of(d), labels)
+
+/** Mean silhouette of [labels]; label p belongs to point idx[p] of [d] (all points in order without [idx]), so no sub-matrix is copied. */
+fun silhouette(d: DistMatrix, labels: IntArray, idx: IntArray? = null): Double {
     val ks = labels.distinct().sorted()
     if (ks.size < 2) return Double.NaN
-    val members = ks.map { k -> labels.indices.filter { labels[it] == k }.toIntArray() }
+    val m = labels.size
+    val nk = ks.size
+    val ci = IntArray(m) { ks.binarySearch(labels[it]) }
+    val cnt = IntArray(nk)
+    for (c in ci) cnt[c]++
+    // Sum of distances from each point to each cluster, reading the half matrix in storage order (pairs i < j).
+    // Each point still receives its distances in ascending order of the other point, as a row-wise sum over the
+    // sorted members would, so the sums are bit-identical; the zero self-distance adds nothing.
+    val sums = DoubleArray(m * nk)
+    for (i in 0 until m) {
+        val pi = idx?.get(i) ?: i
+        if (pi + 1 >= d.n) continue
+        val base = d.pos(pi, pi + 1) - (pi + 1)   // position of (pi, q) is base + q for q > pi
+        val ri = i * nk
+        val li = ci[i]
+        for (j in i + 1 until m) {
+            val v = d.at(base + (idx?.get(j) ?: j))
+            sums[ri + ci[j]] += v
+            sums[j * nk + li] += v
+        }
+    }
     var total = 0.0
-    for (i in labels.indices) {
-        val own = ks.indexOf(labels[i])
-        val nOwn = members[own].size
+    for (i in 0 until m) {
+        val own = ci[i]
+        val nOwn = cnt[own]
         if (nOwn == 1) continue
-        val meanTo = members.map { m -> m.sumOf { d[i][it] } / m.size }
-        val a = members[own].sumOf { d[i][it] } / (nOwn - 1)
-        val b = meanTo.filterIndexed { j, _ -> j != own }.min()
+        val a = sums[i * nk + own] / (nOwn - 1)
+        var b = Double.POSITIVE_INFINITY
+        for (c in 0 until nk) if (c != own) b = min(b, sums[i * nk + c] / cnt[c])
         total += if (max(a, b) > 0) (b - a) / max(a, b) else 0.0
     }
     return total / labels.size

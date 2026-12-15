@@ -671,12 +671,18 @@ unless `--out DIR` is given.
 | `--donor-transform` | `log1p_z` | `log1p_z`, `z` or `rank_z`, applied per node before donor clustering. |
 | `--donor-linkage` | `ward` | `ward` or `average`. |
 | `--donor-bootstraps` | `50` | Bootstraps for cluster stability. |
+| `--donor-float` | off | Store the donor distances as 4-byte floats instead of 8-byte doubles: half the memory, distances rounded to about 7 significant digits, so in rare near-ties the clusters can differ slightly. |
+| `--donor-max` | `0` (all) | If a class has more donors, cluster a random sample of this many (seeded by `--seed`). The donor cluster files then list only the sampled donors. |
 | `--min-cluster-size`, `--min-cluster-frac` | `20`, `0.02` | Donor clusters smaller than `max(size, frac * n)` become outliers (cluster 0). |
 | `--k-min`, `--k-max`, `--k` | `2`, `8`, none | Range of cluster counts tried, or a fixed k. |
 | `--seed` | `0` | Seed for the bootstraps. |
 
-Donor clustering keeps a full donor-by-donor distance matrix in memory
-(8 bytes * n^2 * 2), so clustering tens of thousands of donors needs several GB of heap.
+Donor clustering keeps the donor-by-donor distances in memory: half a matrix
+(n^2 / 2 values), plus one working copy while clustering, so about 8 bytes * n^2 in total
+(4 bytes * n^2 with `--donor-float`). For the 22,196 negative donors of NHANES that is about
+3.9 GB (2 GB with `--donor-float`). If the Java heap is too small, donor clustering of that class
+is skipped with a message and the rest of `analyze` runs; use `--donor-max`, `--donor-float` or
+a larger heap (`java -Xmx8g -jar ...`).
 
 ## Output
 

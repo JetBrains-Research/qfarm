@@ -65,6 +65,14 @@ class AnalyzeCommand : CliktCommand(name = "analyze") {
         .choice("log1p_z", "z", "rank_z").default("log1p_z")
     private val donorLinkage by option("--donor-linkage", help = "Default: ward.").choice("ward", "average").default("ward")
     private val donorBootstraps by option("--donor-bootstraps", metavar = "COUNT", help = "Default: 50.").int().default(50)
+    private val donorFloat by option("--donor-float",
+        help = "Store the donor-to-donor distances as 4-byte floats instead of 8-byte doubles. Halves the memory of donor " +
+               "clustering; distances keep about 7 significant digits, so in rare near-ties the clusters can differ " +
+               "slightly from the default. Default: off.").flag()
+    private val donorMax by option("--donor-max", metavar = "COUNT",
+        help = "If a class has more than COUNT donors, cluster a random sample of COUNT of them (seeded by --seed); the " +
+               "donor cluster files then list only the sampled donors. Bounds the memory: about COUNT^2 * 8 bytes " +
+               "(* 4 with --donor-float). 0 = all donors. Default: 0.").int().default(0)
     private val minClusterSize by option("--min-cluster-size", metavar = "COUNT",
         help = "Donor clusters smaller than max(COUNT, FRAC * n) are outliers (cluster 0). Default: 20.").int().default(20)
     private val minClusterFrac by option("--min-cluster-frac", metavar = "FRAC", help = "Default: 0.02.").double().default(0.02)
@@ -112,7 +120,7 @@ class AnalyzeCommand : CliktCommand(name = "analyze") {
         }
         for (cls in classes) {
             clusterDonors(sc, cls, donorTransform, donorLinkage, minClusterSize, minClusterFrac,
-                flagScoreMin, topFrac, donorParams, out)
+                flagScoreMin, topFrac, donorParams, out, floatDistances = donorFloat, maxDonors = donorMax)
         }
         clusterNodes(sc, nodeMetric, nodeLinkage, flagScoreMin, topFrac, ClusterParams(kMin..kMax, kFixed, nodeBootstraps, seed), out)
 

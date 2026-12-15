@@ -30,7 +30,7 @@ class Linkage(val n: Int, val left: IntArray, val right: IntArray, val height: D
      */
     fun cut(k: Int): IntArray {
         if (k >= n) return IntArray(n) { it + 1 }      // all singletons, numbered by point (as scipy)
-        val cutoff = height.sorted().first { t -> n - height.count { it <= t } <= k }
+        val cutoff = cutoffFor(k)
         val labels = IntArray(n)
         var next = 0
         fun assign(root: Int, id: Int) {
@@ -61,6 +61,23 @@ class Linkage(val n: Int, val left: IntArray, val right: IntArray, val height: D
             if (left[c - n] >= n) stack.addLast(left[c - n])
         }
         return labels
+    }
+
+    /** The first height t (ascending) with n - #(heights <= t) <= k; the same choice as counting all heights for each t. */
+    private fun cutoffFor(k: Int): Double {
+        val sorted = height.sorted().toDoubleArray()
+        val ok = sorted.count { !it.isNaN() }                 // NaN sorts last and is <= nothing
+        for (t in sorted) {
+            var atMost = 0
+            if (!t.isNaN()) {                                  // #(heights <= t): the sorted non-NaN prefix where <= t holds
+                var lo = 0
+                var hi = ok
+                while (lo < hi) { val mid = (lo + hi) ushr 1; if (sorted[mid] <= t) lo = mid + 1 else hi = mid }
+                atMost = lo
+            }
+            if (n - atMost <= k) return t
+        }
+        throw NoSuchElementException("Collection contains no element matching the predicate.")
     }
 
     /** Cophenetic distance for every pair (i < j), in condensed order. */
@@ -111,10 +128,13 @@ fun condensed(d: Array<DoubleArray>): DoubleArray {
  * Port of scipy's nearest-neighbour-chain linkage ("ward" or "average") on a full distance matrix,
  * including the final stable sort by height and the union-find relabelling.
  */
-fun linkage(d: Array<DoubleArray>, method: String): Linkage {
-    val n = d.size
+fun linkage(d: Array<DoubleArray>, method: String): Linkage = linkage(DistMatrix.of(d), method, inPlace = true)
+
+/** [linkage] on a half-stored matrix; with [inPlace] the matrix is used as the working copy (and overwritten). */
+fun linkage(d: DistMatrix, method: String, inPlace: Boolean = false): Linkage {
+    val n = d.n
     require(method == "ward" || method == "average") { "Unsupported linkage '$method' (use ward or average)" }
-    val dist = Array(n) { d[it].copyOf() }
+    val dist = if (inPlace) d else d.copy()
     val size = IntArray(n) { 1 }
     val rx = IntArray(n - 1)
     val ry = IntArray(n - 1)
@@ -133,12 +153,17 @@ fun linkage(d: Array<DoubleArray>, method: String): Linkage {
             x = chain[chainLen - 1]
             if (chainLen > 1) {
                 y = chain[chainLen - 2]
-                currentMin = dist[x][y]
+                currentMin = dist[x, y]
             } else currentMin = Double.POSITIVE_INFINITY
+            // walk row x of the half matrix by position (same values and order as dist[x, i] for i = 0 until n)
+            var p = dist.firstPos(x)
             for (i in 0 until n) {
-                if (size[i] == 0 || i == x) continue
-                if (dist[x][i] < currentMin) {
-                    currentMin = dist[x][i]
+                val pi = p
+                if (i < x) p += n - i - 2 else if (i == x) { p = if (x + 1 < n) dist.pos(x, x + 1) else 0; continue } else p++
+                if (size[i] == 0) continue
+                val dxi = dist.at(pi)
+                if (dxi < currentMin) {
+                    currentMin = dxi
                     y = i
                 }
             }
@@ -154,18 +179,26 @@ fun linkage(d: Array<DoubleArray>, method: String): Linkage {
         rh[k] = currentMin
         size[x] = 0
         size[y] = nx + ny
+        // rows x and y walked by position (same as dist[i, x] and dist[i, y])
+        var px = dist.firstPos(x)
+        var py = dist.firstPos(y)
         for (i in 0 until n) {
+            val pix = px
+            val piy = py
+            if (i < x) px += n - i - 2 else if (i == x) px = if (x + 1 < n) dist.pos(x, x + 1) else 0 else px++
+            if (i < y) py += n - i - 2 else if (i == y) py = if (y + 1 < n) dist.pos(y, y + 1) else 0 else py++
             val ni = size[i]
-            if (ni == 0 || i == y) continue
+            if (ni == 0 || i == y || i == x) continue
+            val dix = dist.at(pix)
+            val diy = dist.at(piy)
             val v = if (method == "average") {
-                (nx * dist[i][x] + ny * dist[i][y]) / (nx + ny)
+                (nx * dix + ny * diy) / (nx + ny)
             } else {
                 val t = 1.0 / (nx + ny + ni)
-                sqrt((ni + nx) * t * dist[i][x] * dist[i][x] + (ni + ny) * t * dist[i][y] * dist[i][y] -
+                sqrt((ni + nx) * t * dix * dix + (ni + ny) * t * diy * diy -
                         ni * t * currentMin * currentMin)
             }
-            dist[i][y] = v
-            dist[y][i] = v
+            dist.put(piy, v)
         }
     }
 
