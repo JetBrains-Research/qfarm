@@ -89,9 +89,10 @@ class ValidateCommand : CliktCommand(name = "validate") {
         metavar = "VALUE",
         help = """
             Smoothed Spearman-distance threshold used during the final
-            comparison with rules from the previous run. Rules exceeding
-            this threshold are filtered from the final validation results.
-            The value stored in the JSONL log is not used.
+            comparison with rules from the previous run. A rule at or above
+            this threshold gets the status DIST_FAIL in the validation
+            summary (and its children PARENT_FAIL); no rule is removed from
+            the results. The value stored in the JSONL log is not used.
             Default: ${hp.spearmanThreshold}.
         """.trimIndent()
     ).double()

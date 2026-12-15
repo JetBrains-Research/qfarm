@@ -732,7 +732,7 @@ Override minimum support during validation/reconstruction.
 Override maximum support during validation/reconstruction.
 
 `--spearman-threshold` (default: 0.2)  
-Threshold for smoothed Spearman distance validation during reconstruction. The value stored in the original run's `log.jsonl` is not used.
+Threshold for smoothed Spearman distance validation during reconstruction. A rule at or above it gets the status `DIST_FAIL` in `validation_summary.txt` (its children `PARENT_FAIL`); no rule is removed from the results. The value stored in the original run's `log.jsonl` is not used.
 
 `--svg-max-nodes` (default: 2000)  
 As for `search`: no `full_tree.dot` / `full_tree.svg` for larger trees.

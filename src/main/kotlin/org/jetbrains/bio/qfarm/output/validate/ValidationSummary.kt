@@ -91,7 +91,9 @@ fun writeTxtValidated(
 
     val separatorWidth = plotsStartColumn + 60
 
-    file.bufferedWriter().use { w ->
+    // built in memory, written without the ANSI colour codes (the highlights) so scripts can read the file
+    val text = StringBuilder()
+    text.let { w ->
 
         // ---------------------------------------------------------------------
         // META
@@ -328,4 +330,7 @@ fun writeTxtValidated(
             }
         }
     }
+    file.writeText(text.toString().replace(ANSI_CODE, ""))
 }
+
+private val ANSI_CODE = Regex("\u001B\\[[0-9;]*m")
