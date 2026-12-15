@@ -32,6 +32,12 @@ data class PFSeries(
  * and cached: the same fronts are counted by the front plots (the parent once per child), the representative-rules
  * table and tree.jsonl. The counts are exact and identical to a row-by-row scan: a row with NaN in any of the rule's
  * attributes is left out, a row is covered when every attribute value lies in [lo, hi].
+ *
+ * In `search` ([reset] with fromFitness = true) the counts come from each rule's fitness instead of a scan: the
+ * fitness is (support, confidence) counted by the kd tree on the same rows and labels with the same closed test, so
+ * tp = confidence x support, fp = support - tp, fn = P - tp, tn = N - fp. A rule whose fitness does not decode to
+ * whole counts (not evaluated, support 0, out of range) is scanned as before. `validate` counts on a different
+ * dataset than the fitness, so it always scans.
  */
 object FrontMetrics {
     class Result(val metrics: List<ConfusionMetrics>)
@@ -66,9 +72,30 @@ object FrontMetrics {
         return Cache(labels).also { caches[ds] = it }
     }
 
-    /** Drops the cached columns and counts (start of a run). */
+    @Volatile
+    private var fromFitness = false
+
+    /**
+     * Drops the cached columns and counts (start of a run). [fromFitness]: the fronts' fitness was counted on the
+     * dataset the counts are asked for (search), so counts are decoded from it instead of scanned.
+     */
     @Synchronized
-    fun reset() { columns.clear(); caches.clear() }
+    fun reset(fromFitness: Boolean = false) { columns.clear(); caches.clear(); this.fromFitness = fromFitness }
+
+    /** tp, fp, tn, fn decoded from the rule's (support, confidence) fitness; null if it does not decode exactly. */
+    private fun countsFromFitness(p: Phenotype<AttributeGene, Vec<DoubleArray>>, n: Int, positives: Int): IntArray? {
+        if (!p.isEvaluated) return null
+        val f = p.fitness().data()
+        if (f.size < 2) return null
+        val s = f[0]; val c = f[1]
+        if (!(s >= 1.0 && s <= n && s == Math.rint(s)) || !c.isFinite()) return null
+        val support = s.toInt()
+        val tpExact = c * s
+        val tp = Math.rint(tpExact).toInt()
+        if (kotlin.math.abs(tpExact - tp) > 1e-6 || tp < 0 || tp > positives || support - tp > n - positives) return null
+        val fp = support - tp
+        return intArrayOf(tp, fp, n - positives - fp, positives - tp)
+    }
 
     fun of(front: ISeq<Phenotype<AttributeGene, Vec<DoubleArray>>>, ds: DatasetWithHeader): Result {
         val cache = cacheOf(ds)
@@ -83,7 +110,11 @@ object FrontMetrics {
         val n = ds.data.size
         val m = front.size()
         val counts = Array(m) { IntArray(4) }                       // tp, fp, tn, fn
-        java.util.stream.IntStream.range(0, m).parallel().forEach { i ->
+        val toScan = if (fromFitness) {
+            val positives = labels.count { it == 1 }
+            (0 until m).filter { i -> countsFromFitness(front[i], n, positives)?.also { counts[i] = it } == null }
+        } else (0 until m).toList()
+        toScan.parallelStream().forEach { i ->
             val lhs = front[i].genotype()[0] as RuleSideChromosome
             val active = lhs.filterNotNull().filter { !it.isDefault }
             val c = Array(active.size) { cols.col(active[it].attributeIndex) }
