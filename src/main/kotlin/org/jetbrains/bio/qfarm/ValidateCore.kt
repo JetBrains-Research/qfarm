@@ -8,6 +8,7 @@ import org.jetbrains.bio.qfarm.output.OutputManager
 import org.jetbrains.bio.qfarm.output.fronts.buildExportRows
 import org.jetbrains.bio.qfarm.output.fronts.exportAllRuleFormats
 import org.jetbrains.bio.qfarm.output.logs.RuleTreeJsonWriter
+import org.jetbrains.bio.qfarm.output.logs.RHS
 import org.jetbrains.bio.qfarm.output.tree.RULE_TREE_ROOT
 import org.jetbrains.bio.qfarm.output.tree.exportLeafRules
 import org.jetbrains.bio.qfarm.output.tree.drawTreeSvg
@@ -52,10 +53,13 @@ fun runValidation(
         )
 
     RULE_JSON_WRITER.writeMetadata(
+        // the bounds applied to this data (= the search's with --rhs-from search); the search's request is kept
         rhs =
-            loaded.metadata.rhs,
+            RHS(columnNames[rightAttrIndex], rightGene.lowerBound, rightGene.upperBound,
+                given = loaded.metadata.rhs.given),
         hp =
-            hp
+            hp,
+        nRows = datasetWithHeader.labels.size
     )
 
     RULE_TREE_ROOT.children.clear()

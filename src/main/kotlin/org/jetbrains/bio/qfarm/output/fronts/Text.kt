@@ -1,17 +1,12 @@
 package org.jetbrains.bio.qfarm.output.fronts
 
 import org.jetbrains.bio.qfarm.output.tree.EpochColors
-import org.jetbrains.bio.qfarm.rightGene
 import org.jetbrains.bio.qfarm.params.hp
 import java.io.BufferedWriter
 import java.io.File
-import kotlin.math.roundToInt
 
 fun writeTxtLight(rows: List<ExportRuleRow>, file: File) {
-    val rhs =
-        "${hp.rightAttribute} ∈ " +
-                "[${rightGene.pLeft.roundToInt()}%, ${rightGene.pRight.roundToInt()}%], " +
-                "i.e. [${formatNumber(rightGene.lowerBound)}, ${formatNumber(rightGene.upperBound)}]"
+    val rhs = org.jetbrains.bio.qfarm.params.rhsSummaryLine(hp.rightAttribute)
 
     val childrenByParent = rows.groupBy { it.parentId }
     val byId = rows.associateBy { it.id }

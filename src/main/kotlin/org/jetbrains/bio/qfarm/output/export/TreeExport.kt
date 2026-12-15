@@ -76,6 +76,8 @@ fun writeTreeJsonl(
             put("attribute", columnNames[rightAttrIndex])
             put("lo", num(rightGene.lowerBound))
             put("hi", num(rightGene.upperBound))
+            // the request behind lo / hi when it was applied to this data (search; validate --rhs-from recompute)
+            org.jetbrains.bio.qfarm.params.rhsSpec?.let { put("given", "${it.option} ${it.value}") }
         })
         put("dataset", buildJsonObject {
             put("path", dataPath)

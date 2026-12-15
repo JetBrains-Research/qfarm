@@ -117,7 +117,7 @@ narrow data, full evolutions dominate. Evolutions run in parallel across columns
 | Flag | Default | Intuition |
 |---|---|---|
 | `--rhs` | — | Target column (numeric). |
-| `--rhs-range-percentile` | — | `lo,hi`, numbers 0–100; fractions work (`90.5,100`). `90,100` = "top 10%". The quantile is converted to an absolute value once, and that value is what gets stored and reused by `validate`. |
+| `--rhs-range-percentile` | — | `lo,hi`, numbers 0–100; fractions work (`90.5,100`). `90,100` = "top 10%". The quantile is converted to an absolute value once, and that value is what gets stored and reused by `validate` (`validate --rhs-from recompute` takes the quantile of the validation data instead). |
 | `--rhs-range` | — | Absolute range `lo,hi`. `MIN`/`MAX` stand for the column's extremes, e.g. `4.0,MAX`. Use it when the threshold has a domain meaning (e.g. a clinical cut-off). Give exactly one of the two range flags. |
 | `--excl-cols` | — | Comma-separated columns kept out of rules: IDs, row indices, leaky proxies of the target (a column derived from y finds a trivial perfect rule and crowds out everything else), and columns the validation set lacks. |
 | `--name` | `test_run` | Prefix of the results directory. |
@@ -135,8 +135,9 @@ the tree. Asking for "low values" is just `0,10`.
 | `--min-support` | 1 | Fewest rows a rule's antecedent may match. **The most useful overfitting guard.** At 1, the pure end of each front is a handful of rows with confidence 1.0, and these inflate AUC on the search set and fail validation. A sensible floor is ~1–2% of n, or ≥ 10–20 rows. It also narrows the random-AUC null, which keeps the comparison fair. |
 | `--max-support` | 1 000 000 | Most rows a rule's antecedent may match. Lower it (e.g. 2–5 × #positives) to drop the broad, low-confidence end of the front and focus on enriched pockets. |
 
-Support is an **absolute row count**. When the validation set has a different size, pass scaled
-`--min-support`/`--max-support` to `validate` (it otherwise reuses the search values).
+Support is an **absolute row count**. When the validation set has a different size, use
+`validate --support-from scale` (same share of the rows) or pass `--min-support`/`--max-support`
+(it otherwise reuses the search values).
 
 ### 3.3 Tree size and significance
 

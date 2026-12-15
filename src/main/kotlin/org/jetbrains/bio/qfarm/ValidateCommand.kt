@@ -9,6 +9,13 @@ import com.github.ajalt.clikt.parameters.options.*
 import com.github.ajalt.clikt.parameters.types.double
 import com.github.ajalt.clikt.parameters.types.int
 import com.github.ajalt.clikt.parameters.types.long
+import com.github.ajalt.clikt.parameters.types.choice
+import org.jetbrains.bio.qfarm.params.RhsSpec
+import org.jetbrains.bio.qfarm.params.rhsSpec
+import org.jetbrains.bio.qfarm.util.parseAbsoluteRange
+import org.jetbrains.bio.qfarm.util.parsePercentileRange
+import kotlin.math.max
+import kotlin.math.roundToInt
 import org.jetbrains.bio.qfarm.params.hp
 import org.jetbrains.bio.qfarm.params.stopParams
 import org.jetbrains.bio.qfarm.util.validate.loadRulesJson
@@ -66,6 +73,36 @@ class ValidateCommand : CliktCommand(name = "validate") {
         Default: the seed of the original run (stored in the JSONL log).
     """.trimIndent()
     ).long()
+
+    private val rhsFrom by option(
+        "--rhs-from",
+        metavar = "search|recompute",
+        help = """
+            How the RHS target range is set on the validation data.
+            search: apply the search's absolute bounds as they are, e.g.
+            [30, 40] (with --rhs-range 30,MAX, MAX is the search data's
+            largest target value, so larger targets here are negatives).
+            recompute: apply the search's request again on this data:
+            --rhs-range-percentile 80,100 takes the top 20% of this data,
+            MIN / MAX stand for this data's extremes, and plain numbers stay
+            as they are. Needs a log written by a QFARM that records the
+            request. Default: search.
+        """.trimIndent()
+    ).choice("search", "recompute").default("search")
+
+    private val supportFrom by option(
+        "--support-from",
+        metavar = "search|scale",
+        help = """
+            How --min-support / --max-support are set on the validation data.
+            search: the search's row counts as they are. scale: the search's
+            counts times (rows here / rows in the search), rounded, so they
+            stay the same share of the data; a maximum of at least the
+            search's row count means "no limit" and is kept. --min-support /
+            --max-support given here are used as they are. Needs a log that
+            records the search's row count. Default: search.
+        """.trimIndent()
+    ).choice("search", "scale").default("search")
 
     private val minSupportOpt by option(
         "--min-support",
@@ -140,7 +177,34 @@ class ValidateCommand : CliktCommand(name = "validate") {
         val metadata = loaded.metadata
 
         val rhsName = metadata.rhs.rhs
-        val rhsRange = metadata.rhs.low to metadata.rhs.high
+
+        // RHS range on this data (#39, #89): the search's absolute bounds, or its request applied again
+        var rhsRange: Pair<Double?, Double?>? = metadata.rhs.low to metadata.rhs.high
+        var rhsPercentiles: Pair<Double, Double>? = null
+        var rhsOrigin = "The original run's RHS range (absolute values)"
+        rhsSpec = null
+        if (rhsFrom == "recompute") {
+            val given = metadata.rhs.given ?: throw CliktError(
+                "--rhs-from recompute needs to know how the search's RHS range was given, but $rulesPath does not " +
+                        "record it (written by an older QFARM). Use --rhs-from search (the default) or rerun the search."
+            )
+            try {
+                if (given.isPercentile) {
+                    val (pLo, pHi) = parsePercentileRange(given.value)
+                    rhsPercentiles = (pLo / 100.0) to (pHi / 100.0)
+                    rhsRange = null
+                } else {
+                    rhsRange = parseAbsoluteRange(given.value)   // MIN / MAX -> this data's extremes
+                }
+            } catch (e: IllegalArgumentException) {
+                throw CliktError("Cannot apply the search's ${given.option} ${given.value}: ${e.message}")
+            } catch (e: IllegalStateException) {
+                throw CliktError("Cannot apply the search's ${given.option} ${given.value}: ${e.message}")
+            }
+            rhsSpec = given
+            rhsOrigin = "The search's ${given.option} ${given.value}, applied to this data,"
+            echo("RHS: the search's ${given.option} ${given.value}, applied to this data (--rhs-from recompute)")
+        }
 
         val hpFromJson = metadata.hyperparameters
 
@@ -170,8 +234,26 @@ class ValidateCommand : CliktCommand(name = "validate") {
             dataPath = dataPath,
             rhsName = rhsName,
             rhsRange = rhsRange,
-            rhsOrigin = "The original run's RHS range (absolute values)"
+            rhsPercentiles = rhsPercentiles,
+            rhsOrigin = rhsOrigin
         )
+
+        // support limits on this data (#89): the search's row counts, or the same share of this data
+        if (supportFrom == "scale") {
+            val nSearch = metadata.nRows ?: throw CliktError(
+                "--support-from scale needs the search's row count, but $rulesPath does not record it " +
+                        "(written by an older QFARM). Use --support-from search (the default) or rerun the search."
+            )
+            val nHere = datasetWithHeader.labels.size
+            val f = nHere.toDouble() / nSearch
+            val minS = minSupportOpt ?: max(1, (hpFromJson.minSupport * f).roundToInt())
+            val maxS = maxSupportOpt
+                ?: if (hpFromJson.maxSupport >= nSearch) hpFromJson.maxSupport
+                else max(minS, (hpFromJson.maxSupport * f).roundToInt())
+            hp = hp.copy(minSupport = minS, maxSupport = maxS)
+            echo("Support limits scaled to this data ($nHere rows here, $nSearch in the search): " +
+                    "min ${hpFromJson.minSupport} -> $minS, max ${hpFromJson.maxSupport} -> $maxS")
+        }
 
         // every attribute used by the rules must be a loaded column of the validation data
         val missing = loaded.rules.flatMap { it.rule }.distinct().filter { it !in columnNames }

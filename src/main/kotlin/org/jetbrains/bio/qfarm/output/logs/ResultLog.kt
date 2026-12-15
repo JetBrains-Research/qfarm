@@ -32,7 +32,9 @@ data class RuleTreeRow(
 data class RHS(
     val rhs: String,
     val low: Double?,
-    val high: Double?
+    val high: Double?,
+    /** How the user gave the range (option and value); null in logs written before it was stored (#39, #89). */
+    val given: org.jetbrains.bio.qfarm.params.RhsSpec? = null
 )
 
 @Serializable
@@ -41,6 +43,8 @@ data class RunMetadata(
     val rhs: RHS,
     val hyperparameters: HyperParameters,
     val timestamp: String,
+    /** Rows of the run's dataset after rows with a missing RHS were dropped; null in older logs (#89). */
+    val nRows: Int? = null,
     /** Stop-criterion settings of the run; null in logs written before they were stored. */
     val stopCriterion: StopCriterionParams? = null,
     /** Online-epoch settings of the run; null in logs written before they existed. */
@@ -95,11 +99,12 @@ class RuleTreeJsonWriter(
         writer.appendLine(json.encodeToString(row))
     }
 
-    fun writeMetadata(rhs: RHS, hp: HyperParameters) {
+    fun writeMetadata(rhs: RHS, hp: HyperParameters, nRows: Int? = null) {
         val meta = RunMetadata(
             rhs = rhs,
             hyperparameters = hp,
             timestamp = Instant.now().toString(),
+            nRows = nRows,
             stopCriterion = stopParams,
             multimodality = org.jetbrains.bio.qfarm.params.multimodalityParams,
             finalFront = org.jetbrains.bio.qfarm.params.finalFrontParams,

@@ -634,6 +634,11 @@ class SearchCommand : CliktCommand(name = "search") {
 
         initializeRandomGenerator()
 
+        // stored in log.jsonl (validate --rhs-from recompute) and used for the RHS summary line (#39, #48, #89)
+        org.jetbrains.bio.qfarm.params.rhsSpec =
+            if (hasRange) org.jetbrains.bio.qfarm.params.RhsSpec(org.jetbrains.bio.qfarm.params.RhsSpec.RANGE_OPTION, rhsRangeArg!!.trim())
+            else org.jetbrains.bio.qfarm.params.RhsSpec(org.jetbrains.bio.qfarm.params.RhsSpec.PERCENTILE_OPTION, rhsPctArg!!.trim())
+
         initEnvironment(
             dataPath = dataPath,
             rhsName = rhsName,

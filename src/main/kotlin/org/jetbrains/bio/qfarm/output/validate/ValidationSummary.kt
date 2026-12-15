@@ -11,10 +11,8 @@ import org.jetbrains.bio.qfarm.output.fronts.getDepth
 import org.jetbrains.bio.qfarm.output.fronts.pad
 import org.jetbrains.bio.qfarm.output.logs.RuleTreeRow
 import org.jetbrains.bio.qfarm.output.tree.RuleTreeNode
-import org.jetbrains.bio.qfarm.rightGene
 import org.jetbrains.bio.qfarm.params.hp
 import java.io.File
-import kotlin.math.roundToInt
 
 data class Column(val name: String, val width: Int)
 
@@ -36,10 +34,7 @@ fun writeTxtValidated(
     /** --skip-failed-children: rules not re-evolved because an ancestor failed (listed at the end). */
     skipped: List<List<String>>? = null
 ) {
-    val rhs =
-        "${hp.rightAttribute} ∈ " +
-                "[${rightGene.pLeft.roundToInt()}%, ${rightGene.pRight.roundToInt()}%], " +
-                "i.e. [${formatNumber(rightGene.lowerBound)}, ${formatNumber(rightGene.upperBound)}]"
+    val rhs = org.jetbrains.bio.qfarm.params.rhsSummaryLine(hp.rightAttribute)
 
     val originalMap = originalRows.associateBy {
         it.rule.sorted().joinToString(",")

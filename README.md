@@ -345,7 +345,7 @@ java -jar qfarm.jar search \
 
 ## Range formats
 
-`--rhs-range` takes absolute values. `MIN` and `MAX` stand for the column's extremes:
+`--rhs-range` takes absolute values. `MIN` and `MAX` stand for the extremes of the column in the dataset being loaded (for `validate`, see `--rhs-from`):
 
 ```
 lo,hi
@@ -368,6 +368,10 @@ lo..hi
 Both ranges are closed (`lo <= y <= hi`). The percentile range is converted to absolute values once,
 so on a target with many tied values it can label more rows than the percentages suggest. Check
 `Positive labels` in the `check` output.
+
+`final_rules_summary.txt` and `validation_summary.txt` show the range the way it was given:
+`y ∈ [80%, 100%], i.e. [15.01, 25.64]` for a percentile range, and
+`y ∈ [15, 30], i.e. 80% to 100% of this dataset` for an absolute range.
 
 **zsh note**: quote bracket expressions if used:
 
@@ -725,6 +729,20 @@ Path to the `log.jsonl` of a previous `search` run (not `tree.jsonl`).
 `--seed` (default: the seed of the original run)  
 Seed for the random number generators.
 
+`--rhs-from search|recompute` (default: `search`)  
+How the RHS target range is set on the validation dataset.
+- `search`: the search's absolute bounds are applied as they are. With `--rhs-range-percentile 80,100` that is the value range the top 20% had in the search data, which may be a different share of the new data. With `--rhs-range 30,MAX`, `MAX` is the search data's largest target value, so larger targets in the new data count as negatives.
+- `recompute`: the search's own request is applied again to the new data. `--rhs-range-percentile 80,100` takes the top 20% of the new data, `MIN` and `MAX` stand for the new data's extremes, and plain numbers stay as they are.
+
+Use `search` to test the same target values; use `recompute` to test the same target definition (e.g. "the top 20%") on data whose target is distributed differently. `recompute` needs a `log.jsonl` that records how the range was given; logs of older versions stop with a message.
+
+`--support-from search|scale` (default: `search`)  
+How the support limits are set on the validation dataset.
+- `search`: the search's `--min-support` / `--max-support` row counts as they are.
+- `scale`: the search's counts times (validation rows / search rows), rounded, so they stay the same share of the data. E.g. `--min-support 30` on 600 search rows becomes 15 on 300 validation rows. A maximum of at least the search's row count means "no limit" and is kept.
+
+`scale` needs a `log.jsonl` that records the search's row count; logs of older versions stop with a message. `--min-support` / `--max-support` given to `validate` are used as they are, with either setting.
+
 `--min-support`  
 Override minimum support during validation/reconstruction.
 
@@ -743,12 +761,13 @@ Do not re-evolve rules whose parent or an earlier ancestor failed; they would ge
 All other hyperparameters and the stop, multimodality, row-score and duplicate settings of the original run are restored from the metadata line of `log.jsonl`. Settings that a log does not contain, or that no longer exist, are ignored and the current defaults are used, so logs of earlier versions are re-run with the current method. Results go to `results/validation_<original run name>_<timestamp>/`.
 
 Validation does not re-score the original intervals. For every node it re-runs the evolution for the
-same attribute set on the new dataset, using the original run's absolute RHS range (not a
-re-computed percentile). It then repeats the significance test (random-AUC baseline at depth 1,
+same attribute set on the new dataset, by default using the original run's absolute RHS range
+(see `--rhs-from`). It then repeats the significance test (random-AUC baseline at depth 1,
 DeLong against the re-fitted parent below), and compares where the new intervals lie with where the
 original ones did (`dist`). A node is `OK` when its attribute combination is significant again and
-its ranges sit in roughly the same place. Support limits are absolute row counts, so scale
-`--min-support`/`--max-support` when the validation dataset has a different size.
+its ranges sit in roughly the same place. Support limits are absolute row counts by default; use
+`--support-from scale`, or give `--min-support`/`--max-support`, when the validation dataset has a
+different size.
 
 The validation dataset must contain the RHS column and every column used in a rule; otherwise
 validation aborts with `Unknown attribute <name>`.
@@ -842,7 +861,8 @@ Both `search` and `validate` commands produce a full set of result files inside 
     `parameters` (all hyperparameters), `stop_criterion` (stop settings), `multimodality`
     (multimodality settings), `final_front` (rule list and score settings), `dedupe`
     (duplicate settings), `rhs`
-    (`attribute`, `lo`, `hi`), `dataset` (`path`, `sha256`, `n_rows`, `columns` in input
+    (`attribute`, `lo`, `hi`, and `given`, the `--rhs-range` / `--rhs-range-percentile` request behind
+    them, when that request was applied to this dataset), `dataset` (`path`, `sha256`, `n_rows`, `columns` in input
     order, `n_pos`, `n_neg`) and `conventions` (a description of every field, written
     into the file itself).
   - `"type": "node"`: one line per node in `final_rules_table.csv`. Fields: `createdAt`,
