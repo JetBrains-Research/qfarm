@@ -1,5 +1,6 @@
 package org.jetbrains.bio.qfarm.evolution.coverage
 
+import org.jetbrains.bio.qfarm.evaluation.CountingKdTreeOracle
 import io.jenetics.Genotype
 import org.jetbrains.bio.qfarm.core.AttributeGene
 import org.jetbrains.bio.qfarm.core.RuleSideChromosome
@@ -28,8 +29,33 @@ fun wilsonLower(k: Double, n: Double, z: Double): Double {
  */
 fun coveredRows(genotype: Genotype<AttributeGene>, data: List<DoubleArray>): BitSet = CoveredRowsCache.get(genotype, data)
 
-/** The covered rows of one rule, without the cache. */
-internal fun computeCoveredRows(genotype: Genotype<AttributeGene>, data: List<DoubleArray>): BitSet {
+/**
+ * kd trees of the evolutions running now, so [computeCoveredRows] can list a rule's rows from a tree instead of
+ * scanning every row. A tree is used only if it was built from the same rows and holds all the rule's attributes;
+ * the list is the same as the scan's (same widened closed test).
+ */
+object RowListers {
+    private val active = java.util.concurrent.ConcurrentHashMap.newKeySet<CountingKdTreeOracle>()
+
+    fun register(oracle: CountingKdTreeOracle) { active.add(oracle) }
+    fun unregister(oracle: CountingKdTreeOracle) { active.remove(oracle) }
+
+    fun list(genotype: Genotype<AttributeGene>, data: List<DoubleArray>, widen: Double): BitSet? {
+        for (o in active) {
+            if (o.source !== data) continue
+            val out = BitSet(data.size)
+            if (o.listRows(genotype, widen, out)) return out
+        }
+        return null
+    }
+}
+
+/** The covered rows of one rule, without the cache: from a kd tree if one applies (see [RowListers]), else a row scan. */
+internal fun computeCoveredRows(genotype: Genotype<AttributeGene>, data: List<DoubleArray>): BitSet =
+    RowListers.list(genotype, data, 1e-6) ?: scanCoveredRows(genotype, data)
+
+/** The covered rows of one rule by testing every row. */
+internal fun scanCoveredRows(genotype: Genotype<AttributeGene>, data: List<DoubleArray>): BitSet {
     val lhs = genotype[0] as RuleSideChromosome
     var k = 0
     for (i in 0 until lhs.length()) if (!lhs[i].isDefault) k++

@@ -46,82 +46,88 @@ fun topRange(
         leafSize = 32
     )
 
-    val rawRun: EvolutionRun =
-        oracle.use {
-            runEvolution(
-                fixedAttributes = attributes,
-                popSize = popSize,
-                generationCount = generationCount,
-                parentFront = parentFront,
-                env = env,
-                oracle = it,
-                evolutionSeed = evolutionSeed,
-                phase = phase
-            )
+    // the tree also lists covered rows (coveredRows) for the epochs, the dedupe and the weight fit of this evolution
+    org.jetbrains.bio.qfarm.evolution.coverage.RowListers.register(oracle)
+    try {
+        val rawRun: EvolutionRun =
+            oracle.use {
+                runEvolution(
+                    fixedAttributes = attributes,
+                    popSize = popSize,
+                    generationCount = generationCount,
+                    parentFront = parentFront,
+                    env = env,
+                    oracle = it,
+                    evolutionSeed = evolutionSeed,
+                    phase = phase
+                )
+            }
+
+        // --dedupe rows: duplicates removed from the final front of full evolutions (and of cheap ones with --dedupe-cheap on)
+        val dd = org.jetbrains.bio.qfarm.params.dedupeParams
+        val run = if (dd.final && (phase == EvolutionPhase.FULL || (phase == EvolutionPhase.CHEAP && dd.cheap))) {
+            val keep = org.jetbrains.bio.qfarm.evolution.dedupe.dedupeFront(rawRun.front, rawRun.stats.ruleEpochs, dd, env)
+            EvolutionRun(ISeq.of(keep.map { rawRun.front[it] }), rawRun.stats.copy(
+                ruleEpochs = rawRun.stats.ruleEpochs?.takeIf { it.size == rawRun.front.size() }?.let { e -> IntArray(keep.size) { e[keep[it]] } },
+                dedupeFinalRemoved = rawRun.front.size() - keep.size))
+        } else rawRun
+        val front: ISeq<Phenotype<AttributeGene, Vec<DoubleArray>>> = run.front
+        EvolutionTotals.add(run.stats)
+        run.stats.epochs?.let {
+            if (phase == EvolutionPhase.FULL) org.jetbrains.bio.qfarm.evolution.coverage.EpochTotals.add(it)
+            else org.jetbrains.bio.qfarm.evolution.coverage.CheapEpochTotals.add(it)
         }
 
-    // --dedupe rows: duplicates removed from the final front of full evolutions (and of cheap ones with --dedupe-cheap on)
-    val dd = org.jetbrains.bio.qfarm.params.dedupeParams
-    val run = if (dd.final && (phase == EvolutionPhase.FULL || (phase == EvolutionPhase.CHEAP && dd.cheap))) {
-        val keep = org.jetbrains.bio.qfarm.evolution.dedupe.dedupeFront(rawRun.front, rawRun.stats.ruleEpochs, dd, env)
-        EvolutionRun(ISeq.of(keep.map { rawRun.front[it] }), rawRun.stats.copy(
-            ruleEpochs = rawRun.stats.ruleEpochs?.takeIf { it.size == rawRun.front.size() }?.let { e -> IntArray(keep.size) { e[keep[it]] } },
-            dedupeFinalRemoved = rawRun.front.size() - keep.size))
-    } else rawRun
-    val front: ISeq<Phenotype<AttributeGene, Vec<DoubleArray>>> = run.front
-    EvolutionTotals.add(run.stats)
-    run.stats.epochs?.let {
-        if (phase == EvolutionPhase.FULL) org.jetbrains.bio.qfarm.evolution.coverage.EpochTotals.add(it)
-        else org.jetbrains.bio.qfarm.evolution.coverage.CheapEpochTotals.add(it)
-    }
+        println("$PURPLE [🏁 Pareto front (all) has ${front.size()} solutions] $RESET")
 
-    println("$PURPLE [🏁 Pareto front (all) has ${front.size()} solutions] $RESET")
-
-    if (front.isEmpty) {
-        println("$YELLOW [⚠️ No solutions matched the requested attributes. Returning empty result.] $RESET")
-        return ScoredFront(front, doubleArrayOf(), run.stats)
-    }
-
-    val ff = finalFrontParams
-    val stats = run.stats
-
-    val rocFront = when (hp.rocComparison) {
-        RocComparisonMode.CHILD -> {
-            front
+        if (front.isEmpty) {
+            println("$YELLOW [⚠️ No solutions matched the requested attributes. Returning empty result.] $RESET")
+            return ScoredFront(front, doubleArrayOf(), run.stats)
         }
 
-        RocComparisonMode.CHILD_PLUS_PARENT -> {
-            if (parentFront == null || parentFront.isEmpty) {
+        val ff = finalFrontParams
+        val stats = run.stats
+
+        val rocFront = when (hp.rocComparison) {
+            RocComparisonMode.CHILD -> {
                 front
-            } else {
-                parentFront.append(front)
+            }
+
+            RocComparisonMode.CHILD_PLUS_PARENT -> {
+                if (parentFront == null || parentFront.isEmpty) {
+                    front
+                } else {
+                    parentFront.append(front)
+                }
+            }
+
+            RocComparisonMode.MERGE -> {
+                if (parentFront == null || parentFront.isEmpty) {
+                    front
+                } else {
+                    // rules of online epochs 2+ (parent's and child's) are kept: see mergeFronts
+                    mergeFronts(parentFront, parentEpochs, front, stats.ruleEpochs)
+                }
             }
         }
 
-        RocComparisonMode.MERGE -> {
-            if (parentFront == null || parentFront.isEmpty) {
-                front
-            } else {
-                // rules of online epochs 2+ (parent's and child's) are kept: see mergeFronts
-                mergeFronts(parentFront, parentEpochs, front, stats.ruleEpochs)
-            }
+        // --roc-score fitted / gain: weights of full evolutions, fitted once on the rules that score the rows (the node's rules
+        // with --roc-comp c, parent + child / merged rules with cp / m); cheap ones are ranked below, by --cheap-score
+        val fit = if (phase == EvolutionPhase.FULL && ff.active) selectFinalFront(rocFront, ff, env) else null
+        val selection = fit?.let { if (rocFront === front) it else it.forNodeRules(rocFront, front) }
+
+        val scores = when {
+            fit != null -> finalScores(rocFront, ff, weights = fit.weights, env = env)
+            // --cheap-score same: cheap candidates ranked with the full evolutions' score (all rules)
+            phase == EvolutionPhase.CHEAP && ff.cheapScore && ff.score != org.jetbrains.bio.qfarm.params.RocScore.COUNT ->
+                finalScores(rocFront, ff, env = env)
+            else -> computeFrontScores(rocFront, env)
         }
+
+        return ScoredFront(front, scores, stats, selection = selection)
+    } finally {
+        org.jetbrains.bio.qfarm.evolution.coverage.RowListers.unregister(oracle)
     }
-
-    // --roc-score fitted / gain: weights of full evolutions, fitted once on the rules that score the rows (the node's rules
-    // with --roc-comp c, parent + child / merged rules with cp / m); cheap ones are ranked below, by --cheap-score
-    val fit = if (phase == EvolutionPhase.FULL && ff.active) selectFinalFront(rocFront, ff, env) else null
-    val selection = fit?.let { if (rocFront === front) it else it.forNodeRules(rocFront, front) }
-
-    val scores = when {
-        fit != null -> finalScores(rocFront, ff, weights = fit.weights, env = env)
-        // --cheap-score same: cheap candidates ranked with the full evolutions' score (all rules)
-        phase == EvolutionPhase.CHEAP && ff.cheapScore && ff.score != org.jetbrains.bio.qfarm.params.RocScore.COUNT ->
-            finalScores(rocFront, ff, env = env)
-        else -> computeFrontScores(rocFront, env)
-    }
-
-    return ScoredFront(front, scores, stats, selection = selection)
 }
 
 fun cheapTopRange(

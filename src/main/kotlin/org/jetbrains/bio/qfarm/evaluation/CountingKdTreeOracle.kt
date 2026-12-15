@@ -100,11 +100,15 @@ class CountingKdTreeOracle(
                 globalBounds = globalBounds,
                 discreteInfo = discreteInfo,
                 leafSize = leafSize
-            )
+            ).also { it.source = dataset.data }
         }
     }
 
     val dims: Int = attributes.size
+
+    /** The dataset rows the tree was built from (by identity); row lists from [listRows] index these rows. */
+    var source: List<DoubleArray>? = null
+        private set
 
     /** Row coordinates, needed only while the tree is built (the leaves keep their own copy); dropped afterwards. */
     private var pts: Array<DoubleArray> = points
@@ -288,6 +292,52 @@ class CountingKdTreeOracle(
             }
         }
         return support
+    }
+
+    /**
+     * Sets in [out] the rows covered by the rule, with every bound widened by [widen] (closed test lo - widen <= v <=
+     * hi + widen on the rule's attributes only, the same test as the row scan in coveredRows). Separate from the
+     * counting calls, which are unchanged. Returns false, without touching [out], if a rule attribute is not in the tree.
+     */
+    fun listRows(genotype: Genotype<AttributeGene>, widen: Double, out: java.util.BitSet): Boolean {
+        val min = DoubleArray(dims) { Double.NEGATIVE_INFINITY }
+        val max = DoubleArray(dims) { Double.POSITIVE_INFINITY }
+        val lhs = genotype[0] as RuleSideChromosome
+        for (i in 0 until lhs.length()) {
+            val g = lhs[i]
+            if (g.isDefault) continue
+            val a = g.attributeIndex
+            val d = if (a >= 0 && a < attributeToLocalDim.size) attributeToLocalDim[a] else -1
+            if (d < 0) return false
+            val lo = g.lowerBound - widen
+            val hi = g.upperBound + widen
+            if (lo > min[d]) min[d] = lo                    // two conditions on one attribute: both must hold
+            if (hi < max[d]) max[d] = hi
+        }
+        val rootNode = root ?: return true
+        val stack = walkStacks.get()
+        var top = 0
+        stack[top++] = rootNode
+        while (top > 0) {
+            val node = stack[--top]!!
+            if (!intersects(node.minBounds, node.maxBounds, min, max)) continue
+            if (containedBy(node.minBounds, node.maxBounds, min, max)) { addAllRows(node, out); continue }
+            when (node) {
+                is LeafNode -> {
+                    val c = node.coords
+                    for (i in 0 until node.count) if (leafRowInside(c, i, min, max)) out.set(node.indices[i])
+                }
+                is InternalNode -> { stack[top++] = node.right; stack[top++] = node.left }
+            }
+        }
+        return true
+    }
+
+    private fun addAllRows(node: Node, out: java.util.BitSet) {
+        when (node) {
+            is LeafNode -> for (r in node.indices) out.set(r)
+            is InternalNode -> { addAllRows(node.left, out); addAllRows(node.right, out) }
+        }
     }
 
     fun evaluate(genotype: Genotype<AttributeGene>): KdCountResult {
