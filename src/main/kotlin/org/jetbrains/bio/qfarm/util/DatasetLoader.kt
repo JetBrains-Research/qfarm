@@ -69,16 +69,42 @@ fun loadNumericDataset(
     val parser = CsvParser(settings)
 
     // -----------------------------------------------------------------
-    // Parse all rows
+    // Stream the rows: each cell is parsed once, straight into a number row (NaN for an empty cell). A column stops
+    // being parsed at its first non-numeric cell (it is dropped), so no cell is kept as text.
     // -----------------------------------------------------------------
-    val rows = parser.parseAll(reader)
-    require(rows.isNotEmpty()) { "Dataset is empty" }
-
-    val header = rows.first().toList()
-    val rawData = rows.drop(1)
-
+    parser.beginParsing(reader)
+    val header = parser.parseNext()?.toList()
+    require(header != null) { "Dataset is empty" }
     val cols = header.size
-    val rowsCount = rawData.size
+    val excluded = BooleanArray(cols) { header[it] in excludeColumns }
+    val invalid = BooleanArray(cols)            // a non-numeric cell was seen
+    val firstText = arrayOfNulls<String>(cols)
+    val firstTextRow = IntArray(cols)
+    val nonNa = IntArray(cols)                  // finite values
+    val parsedRows = ArrayList<DoubleArray>()
+    while (true) {
+        val cells = parser.parseNext() ?: break
+        val r = parsedRows.size
+        val row = DoubleArray(cols)
+        for (c in 0 until cols) {
+            if (excluded[c] || invalid[c]) { row[c] = Double.NaN; continue }
+            val cell = cells.getOrNull(c)
+            val v = cell?.toDoubleOrNull()
+            if (v == null) {
+                row[c] = Double.NaN
+                if (!cell.isNullOrBlank()) {
+                    invalid[c] = true
+                    firstText[c] = cell.trim()
+                    firstTextRow[c] = r + 1
+                }
+            } else {
+                row[c] = v
+                if (v.isFinite()) nonNa[c]++
+            }
+        }
+        parsedRows += row
+    }
+    parser.stopParsing()
 
     println("${BLUE}=== Dataset parsing ===$RESET")
     println("Columns present ($cols)")
@@ -93,42 +119,17 @@ fun loadNumericDataset(
 
     for (c in 0 until cols) {
         val name = header[c]
-
-        if (name in excludeColumns) {
-            ignoredColumns[name] = "explicitly excluded"
-            continue
-        }
-
-        var nonNa = 0
-        var valid = true
-        var firstText: String? = null
-        var firstTextRow = 0
-
-        for (r in 0 until rowsCount) {
-            val cell = rawData[r].getOrNull(c)
-
-            val v = cell?.toDoubleOrNull()
-            if (v == null) {
-                if (!cell.isNullOrBlank()) {
-                    valid = false
-                    firstText = cell.trim()
-                    firstTextRow = r + 1
-                    break
-                }
-            } else if (v.isFinite()) {
-                nonNa++
+        when {
+            excluded[c] -> ignoredColumns[name] = "explicitly excluded"
+            invalid[c] ->
+                // the whole column is dropped on its first non-numeric cell (e.g. NA, null, text)
+                ignoredColumns[name] = "non-numeric value '${firstText[c]!!.take(30)}' in data row ${firstTextRow[c]}"
+            nonNa[c] == 0 -> ignoredColumns[name] = "no numeric values"
+            else -> {
+                keptIndices.add(c)
+                keptNames.add(name)
+                nonNaCounts[name] = nonNa[c]
             }
-        }
-
-        if (valid && nonNa > 0) {
-            keptIndices.add(c)
-            keptNames.add(name)
-            nonNaCounts[name] = nonNa
-        } else if (valid && nonNa == 0) {
-            ignoredColumns[name] = "no numeric values"
-        } else {
-            // the whole column is dropped on its first non-numeric cell (e.g. NA, null, text)
-            ignoredColumns[name] = "non-numeric value '${firstText!!.take(30)}' in data row $firstTextRow"
         }
     }
 
@@ -152,14 +153,18 @@ fun loadNumericDataset(
     }
 
     // -----------------------------------------------------------------
-    // Build GA-friendly matrix
+    // Build GA-friendly matrix (the parsed rows are reused when every column is kept)
     // -----------------------------------------------------------------
-    val data = List(rowsCount) { r ->
-        DoubleArray(keptIndices.size) { j ->
-            val cell = rawData[r].getOrNull(keptIndices[j])
-            cell?.toDoubleOrNull() ?: Double.NaN
+    val data: List<DoubleArray> =
+        if (keptIndices.size == cols) parsedRows
+        else {
+            val kept = keptIndices.toIntArray()
+            for (r in parsedRows.indices) {
+                val full = parsedRows[r]
+                parsedRows[r] = DoubleArray(kept.size) { j -> full[kept[j]] }
+            }
+            parsedRows
         }
-    }
 
     println("\nFinal dataset shape: rows=${data.size}, cols=${keptIndices.size}")
 
