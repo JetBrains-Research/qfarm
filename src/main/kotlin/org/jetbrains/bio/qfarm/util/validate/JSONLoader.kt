@@ -61,10 +61,6 @@ fun loadRulesJson(path: String): LoadedRulesFile {
     // kotlin complaining...
     val meta = metadata!!
 
-    require(rules.isNotEmpty()) {
-        "No rules found in JSONL file"
-    }
-
     // Replay order: by depth (a parent always before its children), then by creation time. createdAt is compared
     // as an Instant: Instant.toString drops trailing zeros ("...:05.1Z" vs "...:05.12Z"), so the strings do not sort
     // in time order. The sort is stable, so equal or unreadable times keep the file order.

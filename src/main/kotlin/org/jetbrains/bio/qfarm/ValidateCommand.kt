@@ -1,5 +1,6 @@
 package org.jetbrains.bio.qfarm
 
+import com.github.ajalt.clikt.core.CliktError
 import org.jetbrains.bio.qfarm.params.outputParams
 import com.github.ajalt.clikt.core.CliktCommand
 import com.github.ajalt.clikt.core.Context
@@ -111,7 +112,17 @@ class ValidateCommand : CliktCommand(name = "validate") {
         echo("Dataset: $dataPath")
         echo("Rules: $rulesPath")
 
-        val loaded = loadRulesJson(rulesPath)
+        // a missing or unreadable log is a clear error (no stack trace)
+        val loaded = try {
+            loadRulesJson(rulesPath)
+        } catch (e: IllegalArgumentException) {
+            throw CliktError("Cannot read $rulesPath: ${e.message}")
+        }
+        if (loaded.rules.isEmpty()) {
+            // a search that found no rules is a normal result: nothing to validate, exit 0, no output folder
+            echo("The search found no rules (${rulesPath} has no rule rows); nothing to validate.")
+            return
+        }
         val metadata = loaded.metadata
 
         val rhsName = metadata.rhs.rhs
