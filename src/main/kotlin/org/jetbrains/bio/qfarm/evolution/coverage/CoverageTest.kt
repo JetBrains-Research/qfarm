@@ -21,26 +21,58 @@ fun wilsonLower(k: Double, n: Double, z: Double): Double {
     return (centre - spread) / (1 + z2 / n)
 }
 
-/** Rows covered by a rule: the inclusion test of computeFrontScores (bounds widened by 1e-6). */
-fun coveredRows(genotype: Genotype<AttributeGene>, data: List<DoubleArray>): BitSet {
+/**
+ * Rows covered by a rule: the inclusion test of computeFrontScores (bounds widened by 1e-6). Computed once per rule
+ * and dataset ([CoveredRowsCache]): the online epochs, the dedupe and the final front (weight fit and scores) ask for
+ * the same rules. The returned set is shared: read only.
+ */
+fun coveredRows(genotype: Genotype<AttributeGene>, data: List<DoubleArray>): BitSet = CoveredRowsCache.get(genotype, data)
+
+/** The covered rows of one rule, without the cache. */
+internal fun computeCoveredRows(genotype: Genotype<AttributeGene>, data: List<DoubleArray>): BitSet {
     val lhs = genotype[0] as RuleSideChromosome
-    val idx = ArrayList<Int>(); val lo = ArrayList<Double>(); val hi = ArrayList<Double>()
+    var k = 0
+    for (i in 0 until lhs.length()) if (!lhs[i].isDefault) k++
+    val idx = IntArray(k); val lo = DoubleArray(k); val hi = DoubleArray(k)
+    k = 0
+    val eps = 1e-6
     for (i in 0 until lhs.length()) {
         val g = lhs[i]
-        if (!g.isDefault) { idx += g.attributeIndex; lo += g.lowerBound; hi += g.upperBound }
+        if (!g.isDefault) { idx[k] = g.attributeIndex; lo[k] = g.lowerBound - eps; hi[k] = g.upperBound + eps; k++ }
     }
-    val eps = 1e-6
     val out = BitSet(data.size)
     for (r in data.indices) {
         val row = data[r]
         var inside = true
         for (j in idx.indices) {
             val v = row[idx[j]]
-            if (v < lo[j] - eps || v > hi[j] + eps) { inside = false; break }
+            if (v < lo[j] || v > hi[j]) { inside = false; break }
         }
         if (inside) out.set(r)
     }
     return out
+}
+
+/**
+ * Covered rows per (dataset rows, rule), shared by every caller of [coveredRows]. Rules are keyed by their genotype
+ * (chromosome identity, weakly: an entry goes with its rule); datasets by identity.
+ */
+object CoveredRowsCache {
+    private val byData = java.util.IdentityHashMap<List<DoubleArray>, java.util.WeakHashMap<Genotype<AttributeGene>, BitSet>>()
+
+    /** Drops every entry (start of a run). */
+    @Synchronized
+    fun reset() = byData.clear()
+
+    @Synchronized
+    private fun mapOf(data: List<DoubleArray>) = byData.getOrPut(data) { java.util.WeakHashMap() }
+
+    fun get(genotype: Genotype<AttributeGene>, data: List<DoubleArray>): BitSet {
+        val map = mapOf(data)
+        synchronized(map) { map[genotype] }?.let { return it }
+        val rows = computeCoveredRows(genotype, data)
+        synchronized(map) { return map.putIfAbsent(genotype, rows) ?: rows }
+    }
 }
 
 /** A rule accepted by an epoch: its covered rows, raw counts and the epoch that found it. */

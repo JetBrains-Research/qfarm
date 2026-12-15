@@ -41,6 +41,7 @@ fun runValidation(
 
     OUTPUT.init()
     org.jetbrains.bio.qfarm.evaluation.fronts.FrontMetrics.reset()
+    org.jetbrains.bio.qfarm.evolution.coverage.CoveredRowsCache.reset()
 
 
     RULE_JSON_WRITER =

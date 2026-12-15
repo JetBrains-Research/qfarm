@@ -36,6 +36,7 @@ fun runSearch() {
 
     EvolutionTotals.reset()
     org.jetbrains.bio.qfarm.evaluation.fronts.FrontMetrics.reset(fromFitness = true)
+    org.jetbrains.bio.qfarm.evolution.coverage.CoveredRowsCache.reset()
     org.jetbrains.bio.qfarm.evolution.coverage.EpochTotals.reset()
     org.jetbrains.bio.qfarm.evolution.coverage.CheapEpochTotals.reset()
 
