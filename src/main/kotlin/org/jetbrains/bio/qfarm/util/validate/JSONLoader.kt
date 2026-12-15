@@ -21,8 +21,9 @@ fun loadRulesJson(path: String): LoadedRulesFile {
     val file = File(path)
     require(file.exists()) { "Rules file not found: $path" }
 
-    // older logs: settings that no longer exist are ignored, removed option values fall back to the class default
-    // (the behaviour of earlier versions)
+    // older logs: settings that no longer exist are ignored, and settings a log does not contain (or removed option
+    // values) take the current defaults, so a log of an earlier version is re-run with the current method, not with
+    // the settings it was run with (as the README says)
     val json = Json { ignoreUnknownKeys = true; coerceInputValues = true }
 
     var metadata: RunMetadata? = null
