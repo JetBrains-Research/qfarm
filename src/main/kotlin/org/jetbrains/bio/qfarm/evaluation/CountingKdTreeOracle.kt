@@ -32,7 +32,7 @@ data class KdWeightedCountResult(
 }
 
 class CountingKdTreeOracle(
-    points: Array<DoubleArray>,
+    private val points: Array<DoubleArray>,
     private val labels: IntArray,
     val attributes: List<Int>,
     private val globalBounds: Array<DoubleArray>,
@@ -106,9 +106,6 @@ class CountingKdTreeOracle(
 
     val dims: Int = attributes.size
 
-    /** Row coordinates, needed only while the tree is built (the leaves keep their own copy); dropped afterwards. */
-    private var pts: Array<DoubleArray> = points
-
     private val baseMin: DoubleArray =
         DoubleArray(dims) { localDim ->
             globalBounds[attributes[localDim]][0]
@@ -160,28 +157,8 @@ class CountingKdTreeOracle(
         override val minBounds: DoubleArray,
         override val maxBounds: DoubleArray,
         override val count: Int,
-        override val positiveCount: Int,
-        /** Coordinates of the leaf's rows, row after row in [indices] order (count x dims), for cache-friendly scans. */
-        val coords: DoubleArray,
-        /** Label of each row of the leaf, in [indices] order. */
-        val positive: BooleanArray
+        override val positiveCount: Int
     ) : Node()
-
-    private fun newLeaf(indices: IntArray, minBounds: DoubleArray, maxBounds: DoubleArray, count: Int, positiveCount: Int): LeafNode {
-        val coords = DoubleArray(indices.size * dims)
-        for (i in indices.indices) pts[indices[i]].copyInto(coords, i * dims, 0, dims)
-        return LeafNode(indices, minBounds, maxBounds, count, positiveCount, coords, BooleanArray(indices.size) { labels[indices[it]] == 1 })
-    }
-
-    /** Is leaf row [i] inside the query box (closed test lo <= v <= hi). */
-    private fun leafRowInside(coords: DoubleArray, i: Int, queryMin: DoubleArray, queryMax: DoubleArray): Boolean {
-        val base = i * dims
-        for (d in 0 until dims) {
-            val v = coords[base + d]
-            if (v < queryMin[d] || v > queryMax[d]) return false
-        }
-        return true
-    }
 
     private class InternalNode(
         val left: Node,
@@ -205,7 +182,6 @@ class CountingKdTreeOracle(
 
     init {
         root?.let { refreshWeights(it) }
-        pts = emptyArray()
     }
 
     /**
@@ -271,22 +247,42 @@ class CountingKdTreeOracle(
         queryMax: DoubleArray
     ): Int {
         val rootNode = root ?: return 0
+
         var support = 0
-        val stack = walkStacks.get()
-        var top = 0
-        stack[top++] = rootNode
-        while (top > 0) {                                   // depth first, left before right (as the recursion)
-            val node = stack[--top]!!
-            if (!intersects(node.minBounds, node.maxBounds, queryMin, queryMax)) continue
-            if (containedBy(node.minBounds, node.maxBounds, queryMin, queryMax)) { support += node.count; continue }
+
+        fun visit(node: Node) {
+            if (!intersects(node.minBounds, node.maxBounds, queryMin, queryMax)) {
+                return
+            }
+
+            if (containedBy(node.minBounds, node.maxBounds, queryMin, queryMax)) {
+                support += node.count
+                return
+            }
+
             when (node) {
                 is LeafNode -> {
-                    val c = node.coords
-                    for (i in 0 until node.count) if (leafRowInside(c, i, queryMin, queryMax)) support++
+                    val idxs = node.indices
+
+                    for (i in idxs.indices) {
+                        val rowIndex = idxs[i]
+                        val p = points[rowIndex]
+
+                        if (pointInside(p, queryMin, queryMax)) {
+                            support++
+                        }
+                    }
                 }
-                is InternalNode -> { stack[top++] = node.right; stack[top++] = node.left }
+
+                is InternalNode -> {
+                    visit(node.left)
+                    visit(node.right)
+                }
             }
         }
+
+        visit(rootNode)
+
         return support
     }
 
@@ -328,34 +324,37 @@ class CountingKdTreeOracle(
         var support = 0
         var positiveSupport = 0
         var weighted = 0.0
-        val stack = walkStacks.get()
-        var top = 0
-        stack[top++] = rootNode
-        while (top > 0) {                                   // depth first, left before right: same summation order as the recursion
-            val node = stack[--top]!!
-            if (!intersects(node.minBounds, node.maxBounds, queryMin, queryMax)) continue
+
+        fun visit(node: Node) {
+            if (!intersects(node.minBounds, node.maxBounds, queryMin, queryMax)) return
+
             if (containedBy(node.minBounds, node.maxBounds, queryMin, queryMax)) {
                 support += node.count
                 positiveSupport += node.positiveCount
                 weighted += node.weightedPositives
-                continue
+                return
             }
+
             when (node) {
                 is LeafNode -> {
-                    val c = node.coords; val pos = node.positive; val idx = node.indices
-                    for (i in 0 until node.count) {
-                        if (leafRowInside(c, i, queryMin, queryMax)) {
+                    for (rowIndex in node.indices) {
+                        if (pointInside(points[rowIndex], queryMin, queryMax)) {
                             support++
-                            if (pos[i]) {
+                            if (labels[rowIndex] == 1) {
                                 positiveSupport++
-                                weighted += w?.get(idx[i]) ?: 1.0
+                                weighted += w?.get(rowIndex) ?: 1.0
                             }
                         }
                     }
                 }
-                is InternalNode -> { stack[top++] = node.right; stack[top++] = node.left }
+                is InternalNode -> {
+                    visit(node.left)
+                    visit(node.right)
+                }
             }
         }
+
+        visit(rootNode)
         return KdWeightedCountResult(support, positiveSupport, weighted)
     }
 
@@ -406,9 +405,9 @@ class CountingKdTreeOracle(
             if (containedBy(node.minBounds, node.maxBounds, queryMin, queryMax)) { covered += node.count; continue }
             when (node) {
                 is LeafNode -> {
-                    val c = node.coords
-                    for (i in 0 until node.count) {
-                        if (leafRowInside(c, i, queryMin, queryMax)) {
+                    val idxs = node.indices
+                    for (i in idxs.indices) {
+                        if (pointInside(points[idxs[i]], queryMin, queryMax)) {
                             covered++
                             if (covered > hi) return false
                             if (covered >= lo && total - uncovered <= hi) return true
@@ -452,30 +451,45 @@ class CountingKdTreeOracle(
 
         var support = 0
         var positiveSupport = 0
-        val stack = walkStacks.get()
-        var top = 0
-        stack[top++] = rootNode
-        while (top > 0) {                                   // depth first, left before right (as the recursion)
-            val node = stack[--top]!!
-            if (!intersects(node.minBounds, node.maxBounds, queryMin, queryMax)) continue
+
+        fun visit(node: Node) {
+            if (!intersects(node.minBounds, node.maxBounds, queryMin, queryMax)) {
+                return
+            }
+
             if (containedBy(node.minBounds, node.maxBounds, queryMin, queryMax)) {
                 support += node.count
                 positiveSupport += node.positiveCount
-                continue
+                return
             }
+
             when (node) {
                 is LeafNode -> {
-                    val c = node.coords; val pos = node.positive
-                    for (i in 0 until node.count) {
-                        if (leafRowInside(c, i, queryMin, queryMax)) {
+                    val idxs = node.indices
+
+                    for (i in idxs.indices) {
+                        val rowIndex = idxs[i]
+                        val p = points[rowIndex]
+
+                        if (pointInside(p, queryMin, queryMax)) {
                             support++
-                            if (pos[i]) positiveSupport++
+
+                            if (labels[rowIndex] == 1) {
+                                positiveSupport++
+                            }
                         }
                     }
                 }
-                is InternalNode -> { stack[top++] = node.right; stack[top++] = node.left }
+
+                is InternalNode -> {
+                    visit(node.left)
+                    visit(node.right)
+                }
             }
         }
+
+        visit(rootNode)
+
         return KdCountResult(support, positiveSupport)
     }
 
@@ -487,8 +501,8 @@ class CountingKdTreeOracle(
     ): Int {
         val idealMid = (from + to) ushr 1
 
-        val leftAtMid = pts[indices[idealMid - 1]][dim]
-        val rightAtMid = pts[indices[idealMid]][dim]
+        val leftAtMid = points[indices[idealMid - 1]][dim]
+        val rightAtMid = points[indices[idealMid]][dim]
 
         if (leftAtMid != rightAtMid) {
             return idealMid
@@ -498,8 +512,8 @@ class CountingKdTreeOracle(
         var bestDistance = Int.MAX_VALUE
 
         for (i in from + 1 until to) {
-            val left = pts[indices[i - 1]][dim]
-            val right = pts[indices[i]][dim]
+            val left = points[indices[i - 1]][dim]
+            val right = points[indices[i]][dim]
 
             if (left != right) {
                 val distance = kotlin.math.abs(i - idealMid)
@@ -534,7 +548,7 @@ class CountingKdTreeOracle(
 
         for (i in from until to) {
             val rowIndex = indices[i]
-            val p = pts[rowIndex]
+            val p = points[rowIndex]
 
             for (d in 0 until dims) {
                 val v = p[d]
@@ -548,7 +562,7 @@ class CountingKdTreeOracle(
         }
 
         if (count <= leafSize) {
-            return newLeaf(
+            return LeafNode(
                 indices = indices.copyOfRange(from, to),
                 minBounds = minBounds,
                 maxBounds = maxBounds,
@@ -564,7 +578,7 @@ class CountingKdTreeOracle(
         )
 
         if (splitDim < 0) {
-            return newLeaf(
+            return LeafNode(
                 indices = indices.copyOfRange(from, to),
                 minBounds = minBounds,
                 maxBounds = maxBounds,
@@ -577,7 +591,7 @@ class CountingKdTreeOracle(
             from = from,
             to = to,
             dim = splitDim,
-            points = pts
+            points = points
         )
 
         val mid =
@@ -622,6 +636,22 @@ class CountingKdTreeOracle(
         }
 
         return -1
+    }
+
+    private fun pointInside(
+        point: DoubleArray,
+        queryMin: DoubleArray,
+        queryMax: DoubleArray
+    ): Boolean {
+        for (d in 0 until dims) {
+            val v = point[d]
+
+            if (v < queryMin[d] || v > queryMax[d]) {
+                return false
+            }
+        }
+
+        return true
     }
 
     private fun intersects(
