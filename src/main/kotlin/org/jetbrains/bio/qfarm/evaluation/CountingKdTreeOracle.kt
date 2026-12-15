@@ -374,6 +374,67 @@ class CountingKdTreeOracle(
         return countSupportOnly(min, max)
     }
 
+    /**
+     * Whether [supportOf] of the rule lies in [lo]..[hi], decided as early as possible; always the same answer as the
+     * exact count. The walk keeps two bounds on the support: covered rows found so far (lower bound) and all rows minus
+     * the rows proven outside the rule (upper bound). A tree part fully inside the rule adds its rows to the first, a
+     * part not touching it to the second, both in one step. The walk stops as soon as the bounds decide: pass when
+     * lower >= lo and upper <= hi, fail when lower > hi or upper < lo.
+     */
+    fun supportWithin(genotype: Genotype<AttributeGene>, lo: Int, hi: Int): Boolean {
+        val (min, max) = queryBuffers.get()
+        if (!fillQueryBounds(genotype = genotype, min = min, max = max)) return 0 in lo..hi
+        return supportWithinBox(min, max, lo, hi)
+    }
+
+    /** [supportWithin] for a query box (also used by tests). */
+    fun supportWithinBox(queryMin: DoubleArray, queryMax: DoubleArray, lo: Int, hi: Int): Boolean {
+        val rootNode = root ?: return 0 in lo..hi
+        if (lo > hi) return false
+        val total = rootNode.count
+        var covered = 0                                   // lower bound of the support
+        var uncovered = 0                                 // total - uncovered = upper bound
+        val stack = walkStacks.get()
+        var top = 0
+        stack[top++] = rootNode
+        while (top > 0) {
+            if (covered >= lo && total - uncovered <= hi) return true
+            if (covered > hi || total - uncovered < lo) return false
+            val node = stack[--top]!!
+            if (!intersects(node.minBounds, node.maxBounds, queryMin, queryMax)) { uncovered += node.count; continue }
+            if (containedBy(node.minBounds, node.maxBounds, queryMin, queryMax)) { covered += node.count; continue }
+            when (node) {
+                is LeafNode -> {
+                    val idxs = node.indices
+                    for (i in idxs.indices) {
+                        if (pointInside(points[idxs[i]], queryMin, queryMax)) {
+                            covered++
+                            if (covered > hi) return false
+                            if (covered >= lo && total - uncovered <= hi) return true
+                        } else {
+                            uncovered++
+                            if (total - uncovered < lo) return false
+                            if (covered >= lo && total - uncovered <= hi) return true
+                        }
+                    }
+                }
+                is InternalNode -> {
+                    stack[top++] = node.right
+                    stack[top++] = node.left
+                }
+            }
+        }
+        return covered in lo..hi                          // walk finished: covered is the exact support
+    }
+
+    /** Per-thread stack for [supportWithinBox]; a depth-first walk holds at most depth + 1 nodes. */
+    private val walkStacks: ThreadLocal<Array<Node?>> = ThreadLocal.withInitial { arrayOfNulls<Node>(treeDepth(root) + 2) }
+
+    private fun treeDepth(node: Node?): Int = when (node) {
+        null, is LeafNode -> 1
+        is InternalNode -> 1 + maxOf(treeDepth(node.left), treeDepth(node.right))
+    }
+
     // test purpose only
     fun supportRange(
         queryMin: DoubleArray,

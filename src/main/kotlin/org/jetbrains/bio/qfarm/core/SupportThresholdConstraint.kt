@@ -26,13 +26,11 @@ class SupportThresholdConstraint(
 ) : Constraint<AttributeGene, Vec<DoubleArray>> {
 
     override fun test(individual: Phenotype<AttributeGene, Vec<DoubleArray>>): Boolean {
-        val sx = if (individual.isEvaluated && !rawSupportOnly) {
-            individual.fitness().data()[0].toInt()
-        } else {
-            oracle.supportOf(individual.genotype())
+        if (individual.isEvaluated && !rawSupportOnly) {
+            return individual.fitness().data()[0].toInt() in minSupport..maxSupport
         }
-
-        return sx in minSupport..maxSupport
+        // decided without the full count where possible (same answer as supportOf(...) in minSupport..maxSupport)
+        return oracle.supportWithin(individual.genotype(), minSupport, maxSupport)
     }
 
     override fun repair(
@@ -40,7 +38,8 @@ class SupportThresholdConstraint(
         generation: Long
     ): Phenotype<AttributeGene, Vec<DoubleArray>> {
 
-        val sx0 = if (individual.isEvaluated && !rawSupportOnly) {
+        // the individual's own support is only needed when no replacement passes (computed then)
+        fun sx0(): Int = if (individual.isEvaluated && !rawSupportOnly) {
             individual.fitness().data()[0].toInt()
         } else {
             oracle.supportOf(individual.genotype())
@@ -52,13 +51,13 @@ class SupportThresholdConstraint(
 
         while (attempts < maxAttempts) {
             val candidate = genotypeFactory.newInstance()
-            val sx = oracle.supportOf(candidate)
 
-            if (sx in minSupport..maxSupport) {
+            if (oracle.supportWithin(candidate, minSupport, maxSupport)) {
                 return Phenotype.of(candidate, generation)
             }
 
-            val gap = gapToRange(sx, minSupport, maxSupport)
+            // failing candidate: the exact count is needed to keep the one closest to the range
+            val gap = gapToRange(oracle.supportOf(candidate), minSupport, maxSupport)
 
             if (gap < bestGap) {
                 bestGap = gap
@@ -68,7 +67,7 @@ class SupportThresholdConstraint(
             attempts++
         }
 
-        return if (bestGenotype != null && gapToRange(sx0, minSupport, maxSupport) > bestGap) {
+        return if (bestGenotype != null && gapToRange(sx0(), minSupport, maxSupport) > bestGap) {
             Phenotype.of(bestGenotype, generation)
         } else {
             individual
