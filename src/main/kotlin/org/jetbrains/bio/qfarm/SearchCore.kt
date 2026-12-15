@@ -20,7 +20,7 @@ import org.jetbrains.bio.qfarm.params.stopParams
 import java.io.File
 
 
-fun runSearch() {
+fun runSearch(rhs: RHS) {
     val start = System.nanoTime()
     val startedAt = java.time.Instant.now()
 
@@ -48,7 +48,7 @@ fun runSearch() {
     RULE_JSON_WRITER = RuleTreeJsonWriter(OUTPUT.logFile)
 
     RULE_JSON_WRITER.writeMetadata(
-        rhs = RHS(columnNames[rightAttrIndex], rightGene.lowerBound, rightGene.upperBound),
+        rhs = rhs,
         hp
     )
 

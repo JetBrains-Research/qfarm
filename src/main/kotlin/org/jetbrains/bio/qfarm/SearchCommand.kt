@@ -13,6 +13,7 @@ import org.jetbrains.bio.qfarm.params.multimodalityParams
 import org.jetbrains.bio.qfarm.params.finalFrontParams
 import org.jetbrains.bio.qfarm.params.dedupeParams
 import org.jetbrains.bio.qfarm.params.RocScore
+import org.jetbrains.bio.qfarm.output.logs.RHS
 import org.jetbrains.bio.qfarm.util.parseAbsoluteRange
 import org.jetbrains.bio.qfarm.util.parsePercentileRange
 
@@ -609,7 +610,13 @@ class SearchCommand : CliktCommand(name = "search") {
         )
         initSearchProgress()
 
-        runSearch()
+        runSearch(
+            rhsMetadata(
+                rhsName = rhsName,
+                rhsRange = rhsRange,
+                resolvedRange = rightGene.lowerBound to rightGene.upperBound
+            )
+        )
     }
 
     private fun rocModeCode(mode: RocComparisonMode): String =
@@ -645,4 +652,13 @@ class SearchCommand : CliktCommand(name = "search") {
                         "  m   merged Pareto front"
             )
         }
+}
+
+internal fun rhsMetadata(
+    rhsName: String,
+    rhsRange: Pair<Double?, Double?>?,
+    resolvedRange: Pair<Double, Double>
+): RHS {
+    val (low, high) = rhsRange ?: resolvedRange
+    return RHS(rhsName, low, high)
 }

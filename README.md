@@ -442,8 +442,9 @@ The validation dataset must contain the RHS column and every column that a rule 
 ### What validation tests
 
 Validation does not re-score the original intervals. For every node, it re-runs the evolution for
-the same attribute set on the new dataset. It uses the original run's absolute RHS range, not a
-re-computed percentile. It then repeats the significance test of the node (see
+the same attribute set on the new dataset. Validation reuses the search's absolute RHS range.
+Numeric endpoints remain fixed. An open `MIN` or `MAX` endpoint is resolved against the validation
+dataset's corresponding extreme. It then repeats the significance test of the node (see
 [Significance](#significance)). Finally it measures how far the new intervals lie from the original
 ones; this distance is `dist`.
 
