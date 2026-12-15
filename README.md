@@ -769,7 +769,7 @@ java -jar qfarm.jar validate \
 - `check` performs dataset and optional RHS inspection without running the genetic algorithm.
 - `search` performs QFARM rule discovery.
 - `validate` restores rule metadata from a previous JSONL log and re-evaluates the rules on another dataset.
-- `analyze` reads `tree.jsonl` of a finished `search` run; it writes to `analysis/` inside that run's directory.
+- `analyze` reads `tree.jsonl` of a finished `search` (or `validate`) run; it writes to `analysis/` inside that run's directory.
 - Running `check` before `search` is recommended when introducing a new dataset.
 
 ---
@@ -782,7 +782,7 @@ Both `search` and `validate` commands produce a full set of result files inside 
     ├── validation_summary.txt          (only for validate)
     ├── final_rules_summary.txt
     ├── final_rules_table.csv
-    ├── tree.jsonl                      (only for search)
+    ├── tree.jsonl
     ├── representative_rules_table.tsv
     ├── log.jsonl
     ├── full_tree.dot                   (trees up to --svg-max-nodes nodes)
@@ -810,7 +810,7 @@ Both `search` and `validate` commands produce a full set of result files inside 
   Summary of discovered fronts (attribute combinations), with a coverage bar per attribute. The bars are coloured by epoch (ANSI codes, with a legend at the top; see Multimodality). The `p-value` column is the random-AUC baseline p-value (adjusted for the number of depth-1 tests) at depth 1 and the one-sided DeLong p-value against the parent below.
 
 - `final_rules_table.csv`  
-  Tabular export of fronts (attribute combinations) and their metrics. The `plots` column carries the same coloured bars.
+  Tabular export of fronts (attribute combinations) and their metrics. The `plots` column carries the same coloured bars. For `validate`, two columns follow `auc`: `status` (the node's verdict: `OK`, `MISSING:<attributes>`, `ROC_FAIL`, `DIST_FAIL` or `PARENT_FAIL`, as in `validation_summary.txt`) and `dist` (its smoothed-Spearman distance); both are empty on the `START` row.
 
 - `representative_rules_table.tsv`  
   Selected subset of representative rules from the leaf nodes' final fronts (with an `epoch` column). `pValue` … `covariance` are the node's DeLong test against its parent; `nodeAuc`, `randomAucP` and `randomAucPAdjusted` (last columns) are filled only for depth-1 nodes, which are tested against the random-AUC baseline instead. A missing value is an empty cell.
@@ -829,7 +829,7 @@ Both `search` and `validate` commands produce a full set of result files inside 
 
 - `tree.jsonl`  
   Machine-readable, full-precision export of the retained rule tree and the rules on
-  every node's Pareto front (written by `search` only). JSON Lines, one record per line,
+  every node's Pareto front (written by `search` and `validate`). JSON Lines, one record per line,
   like `log.jsonl`. Doubles are written with Kotlin `Double.toString`, so they
   round-trip exactly; non-finite values are strings (`"NaN"`).
 
@@ -860,7 +860,9 @@ Both `search` and `validate` commands produce a full set of result files inside 
     `max_generations` (cap per epoch), `generations` (total over the epochs),
     `epochs_run`, `seconds`, `evolve_seconds`,
     `stop_generation` (epoch 1), `dedupe_final_removed`) and `final_front` (score, intercept,
-    fit status; `null` with `--roc-score count`).
+    fit status; `null` with `--roc-score count`). Written by `validate` only: `validation`
+    (`status`, `distance`, `distance_threshold`; the verdict as in `final_rules_table.csv`), and
+    `validation_of` (name of the validated run) in the metadata line.
   - `"type": "summary"` (last line): `runName`, `totalRuntimeSeconds`, `evolutions`
     (count, generations and seconds summed per phase, CHEAP and FULL), `epochs`
     (evolutions, with an extra epoch run / kept, cap hits, coverage tests and how

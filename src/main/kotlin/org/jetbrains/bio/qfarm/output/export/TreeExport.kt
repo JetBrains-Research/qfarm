@@ -47,7 +47,9 @@ fun writeTreeJsonl(
     startedAt: Instant,
     runtimeSeconds: Double,
     /** Row ids of the nodes, as in final_rules_table.csv (second value of [buildExportRows]). */
-    idToNode: Map<Int, RuleTreeNode>
+    idToNode: Map<Int, RuleTreeNode>,
+    /** validate only: name of the validated run (metadata "validation_of"); nodes then carry a "validation" object. */
+    validationOf: String? = null
 ) {
     val labels = datasetWithHeader.labels
     val nPos = labels.count { it == 1 }
@@ -62,6 +64,7 @@ fun writeTreeJsonl(
         put("qfarm_commit", org.jetbrains.bio.qfarm.util.BuildInfo.commit)
         put("qfarm_dirty", org.jetbrains.bio.qfarm.util.BuildInfo.dirty?.let { JsonPrimitive(it) } ?: JsonNull)
         put("startedAt", startedAt.toString())
+        if (validationOf != null) put("validation_of", validationOf)
         put("parameters", Json { encodeDefaults = true }.encodeToJsonElement(hp))
         put("stop_criterion", Json { encodeDefaults = true }.encodeToJsonElement(stopParams))
         put("multimodality", Json { encodeDefaults = true }.encodeToJsonElement(org.jetbrains.bio.qfarm.params.multimodalityParams))
@@ -83,6 +86,9 @@ fun writeTreeJsonl(
         put("conventions", buildJsonObject {
             put("interval", "closed: lo <= x <= hi (rule conditions and rhs label)")
             put("score_tolerance", num(1e-6))
+            if (validationOf != null) put("validation", "validate only: node.validation.status = OK, MISSING:<attributes>, " +
+                    "ROC_FAIL, DIST_FAIL (distance >= distance_threshold) or PARENT_FAIL (a failed ancestor); distance = " +
+                    "smoothed-Spearman distance to the validated run's rule; metadata.validation_of = the validated run")
             put("nan", "rows with NaN RHS are dropped at load; NaN in an LHS attribute used by a rule aborts the run")
             put("roc_scores", "per-row score over the rule set given by parameters.rocComparison: metadata.final_front.score " +
                     "COUNT = number of covering rules; GAIN = confidence of the covering rule with the smallest support (base " +
@@ -210,6 +216,14 @@ private fun nodeJson(
     put("test_auc", num(meta["testAuc"] as? Double))
     put("random_auc_p", num(meta["randomAucP"] as? Double))
     put("random_auc_p_adjusted", num(meta["randomAucAdjustedP"] as? Double))
+    if (meta.containsKey("failure")) {                       // validate: the node's verdict
+        val v = org.jetbrains.bio.qfarm.output.validate.verdictOf(node)
+        put("validation", buildJsonObject {
+            put("status", v.status)
+            put("distance", num(v.distance))
+            put("distance_threshold", num(meta["distributionThreshold"] as? Double))
+        })
+    }
     val ruleEpochs = step.scoredFront.evolution?.ruleEpochs?.takeIf { it.size == front.size() }
 
     put("n_rules", front.size())

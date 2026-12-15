@@ -23,6 +23,7 @@ fun runValidation(
 ) {
     val start =
         System.nanoTime()
+    val startedAt = java.time.Instant.now()
 
     val timestamp =
         java.time.LocalDateTime.now()
@@ -125,7 +126,10 @@ fun runValidation(
             columnNames
         )
 
-    exportAllRuleFormats(rows)
+    // final_rules_table.csv with the verdict of every node (status, dist)
+    exportAllRuleFormats(rows, idToNode
+        .filterValues { n -> n.steps.lastOrNull()?.meta?.containsKey("failure") == true }   // not the START row
+        .mapValues { (_, n) -> org.jetbrains.bio.qfarm.output.validate.verdictOf(n) })
 
     writeTxtValidated(
         rows =
@@ -155,6 +159,10 @@ fun runValidation(
     println(
         "\nVALIDATION RUNTIME: $elapsed s"
     )
+
+    // tree.jsonl as for search, with each node's verdict, so scripts and analyze can read a validation
+    org.jetbrains.bio.qfarm.output.export.writeTreeJsonl(RULE_TREE_ROOT, OUTPUT.treeJsonl, startedAt, elapsed, idToNode,
+        validationOf = loaded.metadata.hyperparameters.runName)
 
     RULE_JSON_WRITER.writeSummary(
         runtimeSeconds =
