@@ -4,8 +4,11 @@ import org.jetbrains.bio.qfarm.OUTPUT
 import org.jetbrains.bio.qfarm.columnNames
 import org.jetbrains.bio.qfarm.params.RESET
 import org.jetbrains.bio.qfarm.params.YELLOW
-import org.jetbrains.letsPlot.export.ggsave
+import org.jetbrains.letsPlot.core.util.PlotHtmlExport
+import org.jetbrains.letsPlot.core.util.PlotHtmlHelper.scriptUrl
+import org.jetbrains.letsPlot.export.VersionChecker
 import org.jetbrains.letsPlot.intern.Plot
+import org.jetbrains.letsPlot.intern.toSpec
 import java.io.File
 
 const val PLOT_WIDTH = 800
@@ -21,15 +24,34 @@ object FrontStore {
     fun saveAndUrl(plot: Plot, titleHint: String): String? = try {
         val base = safeName(titleHint)
         val out = File(dir(), "$base.html").canonicalFile
-
-        ggsave(plot, path = out.parent, filename = out.name)
-
-        out.canonicalFile.toURI().toString()
+        out.parentFile.mkdirs()
+        out.writeText(plotPage(plot))
+        out.toURI().toString()
 
     } catch (t: Throwable) {
         println("${YELLOW}[⚠️ Failed to save front plot: ${t.message}]${RESET}")
         null
     }
+}
+
+/**
+ * The page that `ggsave` writes for a plot, without its iframe wrapper. `ggsave` escapes the whole page into the
+ * `srcdoc` attribute of an iframe; the browser renders exactly that inner document, so it is written unescaped.
+ */
+internal fun plotPage(plot: Plot): String {
+    val wrapped = PlotHtmlExport.buildHtmlFromRawSpecs(
+        plot.toSpec(), scriptUrl = scriptUrl(VersionChecker.letsPlotJsVersion), iFrame = true
+    )
+    return unwrapSrcdoc(wrapped) ?: wrapped
+}
+
+/** Inner document of `<iframe ... srcdoc="...">`, unescaped in the reverse order of lets-plot's escaping; null if absent. */
+internal fun unwrapSrcdoc(wrapped: String): String? {
+    val start = wrapped.indexOf("srcdoc=\"")
+    val end = wrapped.lastIndexOf("\"></iframe>")
+    if (start < 0 || end <= start) return null
+    return wrapped.substring(start + "srcdoc=\"".length, end)
+        .replace("&lt;", "<").replace("&quot;", "\"").replace("&amp;", "&")
 }
 
 fun buildPalette(seriesNames: List<String>): Pair<List<String>, List<String>> {
