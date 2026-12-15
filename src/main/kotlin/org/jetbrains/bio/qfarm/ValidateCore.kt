@@ -19,7 +19,8 @@ import org.jetbrains.bio.qfarm.util.validate.LoadedRulesFile
 import java.io.File
 
 fun runValidation(
-    loaded: LoadedRulesFile
+    loaded: LoadedRulesFile,
+    skipFailedChildren: Boolean = false
 ) {
     val start =
         System.nanoTime()
@@ -104,9 +105,11 @@ fun runValidation(
 
     VALIDATION_PROGRESS.randomBaselineFinished()
 
-    reevaluateTree(
-        loaded.rules
+    val skipped = reevaluateTree(
+        loaded.rules,
+        skipFailedChildren
     )
+    val skippedNames = skipped.map { attrs -> attrs.map { columnNames[it] } }
 
     /*
      * All rule evolutions and validation checks are complete.
@@ -147,7 +150,9 @@ fun runValidation(
                 .hyperparameters
                 .runName,
         file =
-            OUTPUT.rulesTreeValidatedTxt
+            OUTPUT.rulesTreeValidatedTxt,
+        skipped =
+            skippedNames.takeIf { skipFailedChildren }
     )
 
     val elapsed =
@@ -162,7 +167,7 @@ fun runValidation(
 
     // tree.jsonl as for search, with each node's verdict, so scripts and analyze can read a validation
     org.jetbrains.bio.qfarm.output.export.writeTreeJsonl(RULE_TREE_ROOT, OUTPUT.treeJsonl, startedAt, elapsed, idToNode,
-        validationOf = loaded.metadata.hyperparameters.runName)
+        validationOf = loaded.metadata.hyperparameters.runName, skippedParentFail = skippedNames.takeIf { skipFailedChildren })
 
     RULE_JSON_WRITER.writeSummary(
         runtimeSeconds =

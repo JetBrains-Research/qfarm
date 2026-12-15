@@ -1,5 +1,6 @@
 package org.jetbrains.bio.qfarm
 
+import com.github.ajalt.clikt.parameters.options.flag
 import com.github.ajalt.clikt.core.CliktError
 import org.jetbrains.bio.qfarm.params.outputParams
 import com.github.ajalt.clikt.core.CliktCommand
@@ -108,6 +109,18 @@ class ValidateCommand : CliktCommand(name = "validate") {
         """.trimIndent()
     ).int()
 
+    private val skipFailedChildren by option(
+        "--skip-failed-children",
+        help = """
+            Do not re-evolve rules whose parent (or an earlier ancestor) failed:
+            they would get PARENT_FAIL anyway. Saves their evolution time (often
+            about half of validate). Skipped rules have no AUC, distance or plots
+            and are not in the tree outputs; they are listed at the end of
+            validation_summary.txt and in the tree.jsonl summary
+            (skipped_parent_fail). Default: off (every rule is re-evolved).
+        """.trimIndent()
+    ).flag()
+
     override fun run() {
         echo("Running validation")
         echo("Dataset: $dataPath")
@@ -172,6 +185,6 @@ class ValidateCommand : CliktCommand(name = "validate") {
             )
         }
 
-        runValidation(loaded)
+        runValidation(loaded, skipFailedChildren)
     }
 }

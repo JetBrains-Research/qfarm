@@ -32,7 +32,9 @@ fun writeTxtValidated(
     originalRows: List<RuleTreeRow>,
     datasetName: String,
     previousRunName: String,
-    file: File
+    file: File,
+    /** --skip-failed-children: rules not re-evolved because an ancestor failed (listed at the end). */
+    skipped: List<List<String>>? = null
 ) {
     val rhs =
         "${hp.rightAttribute} ∈ " +
@@ -329,6 +331,11 @@ fun writeTxtValidated(
                 w.appendLine()
             }
         }
+    }
+    if (skipped != null) {
+        text.appendLine()
+        text.appendLine("Skipped (--skip-failed-children): ${skipped.size} rule(s) not re-evaluated because an ancestor failed (PARENT_FAIL)")
+        for (a in skipped) text.appendLine("  " + a.joinToString(" ∧ "))
     }
     file.writeText(text.toString().replace(ANSI_CODE, ""))
 }

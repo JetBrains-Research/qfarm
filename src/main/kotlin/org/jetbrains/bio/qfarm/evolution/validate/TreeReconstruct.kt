@@ -24,8 +24,11 @@ import org.jetbrains.bio.qfarm.util.readLHS
  * that order, so the outputs are written in the same order as before.
  */
 fun reevaluateTree(
-    rows: List<RuleTreeRow>
-) {
+    rows: List<RuleTreeRow>,
+    /** --skip-failed-children: rules with a failed ancestor are not re-evolved and not recorded (PARENT_FAIL anyway). */
+    skipFailedChildren: Boolean = false
+): List<List<Int>> {
+    val skipped = mutableListOf<List<Int>>()
     val frontMap =
         mutableMapOf<List<Int>, ScoredFront>()
 
@@ -49,6 +52,15 @@ fun reevaluateTree(
         mutableMapOf<List<Int>, EvaluatedRule>()
 
     for ((row, decoded) in decodedRows) {
+
+        val ancestorFailure = failureMap[decoded.prefix]
+        if (skipFailedChildren && ancestorFailure != null && ancestorFailure != "OK") {
+            failureMap[decoded.attrs] = "PARENT_FAIL"
+            skipped += decoded.attrs
+            println("\n$CYAN ⏭  Skipped (an ancestor failed, --skip-failed-children): ${readLHS(decoded.attrs)} $RESET")
+            VALIDATION_PROGRESS.ruleSkipped(decoded.attrs.size)
+            continue
+        }
 
         if (decoded.attrs !in evaluated) {
             val group =
@@ -338,4 +350,5 @@ fun reevaluateTree(
             )
         )
     }
+    return skipped
 }

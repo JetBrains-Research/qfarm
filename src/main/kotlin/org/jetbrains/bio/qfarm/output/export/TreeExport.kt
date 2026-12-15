@@ -49,7 +49,9 @@ fun writeTreeJsonl(
     /** Row ids of the nodes, as in final_rules_table.csv (second value of [buildExportRows]). */
     idToNode: Map<Int, RuleTreeNode>,
     /** validate only: name of the validated run (metadata "validation_of"); nodes then carry a "validation" object. */
-    validationOf: String? = null
+    validationOf: String? = null,
+    /** validate --skip-failed-children: attributes of the rules not re-evolved (summary "skipped_parent_fail"). */
+    skippedParentFail: List<List<String>>? = null
 ) {
     val labels = datasetWithHeader.labels
     val nPos = labels.count { it == 1 }
@@ -177,6 +179,8 @@ fun writeTreeJsonl(
             put("epochs_cheap", buildJsonObject {
                 for ((k, v) in org.jetbrains.bio.qfarm.evolution.coverage.CheapEpochTotals.snapshot()) put(k, v)
             })
+            if (skippedParentFail != null)
+                put("skipped_parent_fail", JsonArray(skippedParentFail.map { a -> JsonArray(a.map(::JsonPrimitive)) }))
             put("finishedAt", Instant.now().toString())
         })
     }

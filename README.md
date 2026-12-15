@@ -737,6 +737,9 @@ Threshold for smoothed Spearman distance validation during reconstruction. A rul
 `--svg-max-nodes` (default: 2000)  
 As for `search`: no `full_tree.dot` / `full_tree.svg` for larger trees.
 
+`--skip-failed-children` (default: off)  
+Do not re-evolve rules whose parent or an earlier ancestor failed; they would get `PARENT_FAIL` anyway. Saves their evolution time (in a test, 35 of 46 rules on noise data: 5.6 s → 2.2 s). Skipped rules have no AUC, distance or plots and are not in the tree outputs; they are listed at the end of `validation_summary.txt` and in the `tree.jsonl` summary (`skipped_parent_fail`).
+
 All other hyperparameters and the stop, multimodality, row-score and duplicate settings of the original run are restored from the metadata line of `log.jsonl`. Settings that a log does not contain, or that no longer exist, are ignored and the current defaults are used, so logs of earlier versions are re-run with the current method. Results go to `results/validation_<original run name>_<timestamp>/`.
 
 Validation does not re-score the original intervals. For every node it re-runs the evolution for the
