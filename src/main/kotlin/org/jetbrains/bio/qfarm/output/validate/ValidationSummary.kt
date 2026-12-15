@@ -332,7 +332,7 @@ fun writeTxtValidated(
         text.appendLine("Skipped (--skip-failed-children): ${skipped.size} rule(s) not re-evaluated because an ancestor failed (PARENT_FAIL)")
         for (a in skipped) text.appendLine("  " + a.joinToString(" ∧ "))
     }
-    file.writeText(text.toString().replace(ANSI_CODE, ""))
+    // with colours, like final_rules_summary.txt (view with cat / less -R); scripts read the verdicts from
+    // final_rules_table.csv (status, dist) or tree.jsonl (node.validation) instead
+    file.writeText(text.toString())
 }
-
-private val ANSI_CODE = Regex("\u001B\\[[0-9;]*m")
