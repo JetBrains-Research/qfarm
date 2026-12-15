@@ -29,53 +29,35 @@ internal data class EvaluatedRule(
     val randomAucAdjustedP: Double?,
     val meta: Map<String, Any?>,
     val plots: PrerenderedPlots,
-    /** The sibling group's wall-clock time divided by its size (siblings run in parallel). */
+    /** The depth level's wall-clock time divided by its number of rules (a depth runs in parallel, #92). */
     val evolutionSeconds: Double = 0.0
 )
 
 /**
- * Evolves all siblings of one parent in parallel and computes what depends only on the parent:
- * the ROC test (random-AUC baseline at level 1, DeLong against the parent below) and the plots.
- * The parent must already be in [frontMap] and recorded in the tree.
+ * Evolves the rules of a whole depth level in parallel (issue #92): every parent of that depth is recorded already,
+ * so the sibling groups need not wait for each other. Same work per rule as before (one parent's siblings
+ * at a time); only the scheduling differs. [groups] maps each parent prefix to its children.
  */
-internal fun evaluateSiblings(
-    prefix: List<Int>,
-    group: List<DecodedRule>,
+internal fun evaluateLevel(
+    groups: Map<List<Int>, List<DecodedRule>>,
     frontMap: Map<List<Int>, ScoredFront>,
     level1TestCount: Int
 ): Map<List<Int>, EvaluatedRule> {
-
-    val parent =
-        resolveParent(prefix, frontMap)
-
-    // the plots read the parent's node; it exists already, this only fetches it
-    ensurePath(prefix)
-
-    if (group.size > 1) {
-        println(
-            "\n$CYAN Re-evaluating ${group.size} siblings of " +
-                    "${if (prefix.isEmpty()) "the empty rule" else readLHS(prefix)} in parallel $RESET"
-        )
+    // parents first, serially: they exist already, this only fetches them (the plots read the parent's node)
+    val parents = groups.keys.associateWith { prefix -> ensurePath(prefix); resolveParent(prefix, frontMap) }
+    val all = groups.flatMap { (prefix, group) -> group.map { prefix to it } }
+    if (all.size > 1) {
+        println("\n$CYAN Re-evaluating ${all.size} rules of depth ${all.first().second.attrs.size} " +
+                "(${groups.size} parent(s)) in parallel $RESET")
     }
-
-    val startNano =
-        System.nanoTime()
-
-    val results =
-        runBlocking {
-            group.map { decoded ->
-                async(Dispatchers.Default) {
-                    decoded.attrs to evaluateOne(decoded, parent, level1TestCount)
-                }
-            }.awaitAll()
-        }
-
-    val secondsPerRule =
-        (System.nanoTime() - startNano) / 1_000_000_000.0 / group.size
-
-    return results.associate { (attrs, rule) ->
-        attrs to rule.copy(evolutionSeconds = secondsPerRule)
+    val startNano = System.nanoTime()
+    val results = runBlocking {
+        all.map { (prefix, decoded) ->
+            async(Dispatchers.Default) { decoded.attrs to evaluateOne(decoded, parents.getValue(prefix), level1TestCount) }
+        }.awaitAll()
     }
+    val secondsPerRule = (System.nanoTime() - startNano) / 1_000_000_000.0 / all.size
+    return results.associate { (attrs, rule) -> attrs to rule.copy(evolutionSeconds = secondsPerRule) }
 }
 
 private fun evaluateOne(

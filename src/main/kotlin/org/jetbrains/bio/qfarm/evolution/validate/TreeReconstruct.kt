@@ -45,9 +45,6 @@ fun reevaluateTree(
     val decodedRows =
         rows.map { row -> row to decodeRule(row) }
 
-    val siblingsByPrefix: Map<List<Int>, List<DecodedRule>> =
-        decodedRows.groupBy({ it.second.prefix }, { it.second })
-
     val evaluated =
         mutableMapOf<List<Int>, EvaluatedRule>()
 
@@ -63,15 +60,21 @@ fun reevaluateTree(
         }
 
         if (decoded.attrs !in evaluated) {
-            val group =
-                siblingsByPrefix.getValue(decoded.prefix)
-                    .filter { it.attrs !in evaluated }
+            // the first rule of a depth: all parents (one depth up) are recorded, so the whole depth runs at once.
+            // Rules that --skip-failed-children will skip are left out (their parent's verdict is known now).
+            val depthRules =
+                decodedRows.asSequence().map { it.second }
+                    .filter { it.attrs.size == decoded.attrs.size && it.attrs !in evaluated }
+                    .filter { d ->
+                        val f = failureMap[d.prefix]
+                        !(skipFailedChildren && f != null && f != "OK")
+                    }
                     .distinctBy { it.attrs }
+                    .toList()
 
             evaluated +=
-                evaluateSiblings(
-                    prefix = decoded.prefix,
-                    group = group,
+                evaluateLevel(
+                    groups = depthRules.groupBy { it.prefix },
                     frontMap = frontMap,
                     level1TestCount = level1TestCount
                 )
