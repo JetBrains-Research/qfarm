@@ -99,8 +99,10 @@ class AnalyzeCommand : CliktCommand(name = "analyze") {
             return
         }
 
-        pairwiseAgreement(sc, flagScoreMin, topFrac, out)
-        nullCalibration(sc, flagScoreMin, topFrac, fdr, leavesOnly, heatmapMetric, out)
+        classViews(sc).let { views ->      // shared by both agreement phases, released before the clustering
+            pairwiseAgreement(sc, flagScoreMin, topFrac, out, views)
+            nullCalibration(sc, flagScoreMin, topFrac, fdr, leavesOnly, heatmapMetric, out, views)
+        }
 
         val donorParams = ClusterParams(kMin..kMax, kFixed, donorBootstraps, seed)
         val classes = when (donorClass) {

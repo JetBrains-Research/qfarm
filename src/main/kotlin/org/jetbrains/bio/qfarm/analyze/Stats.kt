@@ -47,39 +47,65 @@ fun pearson(a: DoubleArray, b: DoubleArray): Double {
 /** Spearman correlation, given precomputed average ranks. */
 fun spearmanFromRanks(ra: DoubleArray, rb: DoubleArray) = pearson(ra, rb)
 
+/** Per-vector part of Kendall's tau-b: sorted distinct values, each element's index among them, and the tied pairs. */
+class TauPart(x: IntArray) {
+    val n = x.size
+    val distinct: IntArray
+    val index: IntArray
+    val tiedPairs: Long
+    init {
+        val sorted = x.copyOf().also { it.sort() }
+        var k = 0
+        var ties = 0L
+        var run = 0
+        for (i in sorted.indices) {
+            if (i == 0 || sorted[i] != sorted[i - 1]) {
+                ties += run.toLong() * (run - 1) / 2
+                sorted[k++] = sorted[i]
+                run = 1
+            } else run++
+        }
+        ties += run.toLong() * (run - 1) / 2
+        distinct = sorted.copyOf(k)
+        index = IntArray(n) { distinct.binarySearch(x[it]) }
+        tiedPairs = ties
+    }
+}
+
 /**
  * Kendall tau-b for integer scores (scipy.stats.kendalltau default), in O(n + U*V)
  * via the contingency table of the two score vectors.
  */
-fun kendallTauB(a: IntArray, b: IntArray): Double {
-    val ua = a.distinct().sorted()
-    val ub = b.distinct().sorted()
-    val ia = ua.withIndex().associate { (i, v) -> v to i }
-    val ib = ub.withIndex().associate { (i, v) -> v to i }
-    val nu = ua.size
-    val nv = ub.size
-    val t = Array(nu) { LongArray(nv) }
-    for (i in a.indices) t[ia[a[i]]!!][ib[b[i]]!!]++
+fun kendallTauB(a: IntArray, b: IntArray): Double = kendallTauB(TauPart(a), TauPart(b))
 
-    // above[u][v] = number of pairs with row > u and column > v; below: row > u, column < v
-    val gt = Array(nu + 1) { LongArray(nv + 2) }
+/** Tie-corrected Kendall tau-b from the per-vector parts (counts in a contingency table of the distinct values). */
+fun kendallTauB(pa: TauPart, pb: TauPart): Double {
+    val nu = pa.distinct.size
+    val nv = pb.distinct.size
+    val w = nv + 2
+    val t = LongArray(nu * nv)
+    val ia = pa.index
+    val ib = pb.index
+    for (i in 0 until pa.n) t[ia[i] * nv + ib[i]]++
+
+    // gt[u][v] = number of pairs with row >= u and column >= v (flat, rows u..nu, columns v..nv+1)
+    val gt = LongArray((nu + 1) * w)
     for (u in nu - 1 downTo 0) for (v in nv - 1 downTo 0)
-        gt[u][v] = t[u][v] + gt[u + 1][v] + gt[u][v + 1] - gt[u + 1][v + 1]
+        gt[u * w + v] = t[u * nv + v] + gt[(u + 1) * w + v] + gt[u * w + v + 1] - gt[(u + 1) * w + v + 1]
     var conc = 0L
     var disc = 0L
-    for (u in 0 until nu) for (v in 0 until nv) {
-        val c = t[u][v]
-        if (c == 0L) continue
-        conc += c * gt[u + 1][v + 1]
-        val rowsBelow = gt[u + 1][0]
-        val lessEq = rowsBelow - gt[u + 1][v]          // rows > u, column < v
-        disc += c * lessEq
+    for (u in 0 until nu) {
+        val rowsBelow = gt[(u + 1) * w]
+        for (v in 0 until nv) {
+            val c = t[u * nv + v]
+            if (c == 0L) continue
+            conc += c * gt[(u + 1) * w + v + 1]
+            disc += c * (rowsBelow - gt[(u + 1) * w + v])          // rows > u, column < v
+        }
     }
-    val n = a.size.toLong()
+    val n = pa.n.toLong()
     val n0 = n * (n - 1) / 2.0
-    val n1 = a.asIterable().groupingBy { it }.eachCount().values.sumOf { it.toLong() * (it - 1) / 2 }
-    val n2 = b.asIterable().groupingBy { it }.eachCount().values.sumOf { it.toLong() * (it - 1) / 2 }
-    return (conc - disc) / sqrt((n0 - n1) * (n0 - n2))
+    return (conc - disc) / sqrt((n0 - pa.tiedPairs) * (n0 - pb.tiedPairs))
 }
 
 fun normalSf(z: Double) = 0.5 * Erf.erfc(z / sqrt(2.0))

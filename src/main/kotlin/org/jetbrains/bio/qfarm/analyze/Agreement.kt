@@ -1,6 +1,7 @@
 package org.jetbrains.bio.qfarm.analyze
 
 import java.io.File
+import java.util.stream.IntStream
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.sqrt
@@ -24,12 +25,29 @@ fun relation(a: TreeNode, b: TreeNode): String = when {
     else -> "other"
 }
 
-/** Scores of one class, with ranks cached for the rank correlations. */
-private class ClassView(sc: NodeScores, rows: IntArray) {
+/** Scores of one class, with ranks, tie counts and the Kendall tau of every node pair cached (shared by both agreement phases). */
+internal class ClassView(sc: NodeScores, rows: IntArray) {
     val values = sc.scores.map { s -> IntArray(rows.size) { s[rows[it]] } }
     val ranks = values.map { v -> rankData(DoubleArray(v.size) { v[it].toDouble() }) }
     val constant = values.map { v -> v.all { it == v[0] } }
+    val ties = values.map { tieCounts(it) }
+
+    /** Kendall tau-b of nodes i < j, NaN unless both scores vary; computed once, node pairs in parallel. */
+    val tau: Array<DoubleArray> by lazy {
+        val m = values.size
+        val parts = values.map { TauPart(it) }      // per-node parts, dropped once the taus are known
+        val t = Array(m) { DoubleArray(m) { Double.NaN } }
+        IntStream.range(0, m).parallel().forEach { i ->
+            if (!constant[i]) for (j in i + 1 until m) if (!constant[j]) t[i][j] = kendallTauB(parts[i], parts[j])
+        }
+        t
+    }
+    fun tauOf(i: Int, j: Int) = if (i < j) tau[i][j] else tau[j][i]
 }
+
+/** The class views of a run, built once and passed to both agreement phases. */
+internal fun classViews(sc: NodeScores): Map<String, ClassView> =
+    CLASSES.associate { (cls, pos) -> cls to ClassView(sc, sc.indicesOf(pos)) }
 
 private fun binaryMetrics(fa: BooleanArray, fb: BooleanArray, positive: Boolean): Map<String, Any?> {
     val n = fa.size
@@ -62,8 +80,7 @@ private fun binaryMetrics(fa: BooleanArray, fb: BooleanArray, positive: Boolean)
 }
 
 /** pairwise_agreement.py: all node pairs, per class, at "score >= min" and (optionally) "top fraction". */
-fun pairwiseAgreement(sc: NodeScores, scoreMin: Int, topFrac: Double?, out: File) {
-    val views = CLASSES.associate { (cls, pos) -> cls to ClassView(sc, sc.indicesOf(pos)) }
+internal fun pairwiseAgreement(sc: NodeScores, scoreMin: Int, topFrac: Double?, out: File, views: Map<String, ClassView> = classViews(sc)) {
     val ops = listOf("score>=$scoreMin" to null) + (topFrac?.let { listOf("top${fmtPct(it)}" to it) } ?: emptyList())
     val rows = mutableListOf<Map<String, Any?>>()
     val nodes = sc.nodes
@@ -84,7 +101,7 @@ fun pairwiseAgreement(sc: NodeScores, scoreMin: Int, topFrac: Double?, out: File
                 )
                 row += binaryMetrics(BooleanArray(xa.size) { xa[it] >= thr[i] }, BooleanArray(xb.size) { xb[it] >= thr[j] }, pos)
                 val varied = !v.constant[i] && !v.constant[j]
-                row["kendall_tau_b"] = if (varied) kendallTauB(xa, xb) else Double.NaN
+                row["kendall_tau_b"] = if (varied) v.tauOf(i, j) else Double.NaN
                 row["spearman"] = if (varied) spearmanFromRanks(v.ranks[i], v.ranks[j]) else Double.NaN
                 rows += row
             }
@@ -138,23 +155,35 @@ private fun binaryNull(fa: BooleanArray, fb: BooleanArray): Map<String, NullStat
     }
 }
 
-private fun tieCounts(x: IntArray) = x.toList().groupingBy { it }.eachCount().values.map { it.toDouble() }
+/** Size of each group of equal values, in order of first appearance (the order the null variance sums use). */
+internal fun tieCounts(x: IntArray): List<Double> {
+    if (x.isEmpty()) return emptyList()
+    var lo = x[0]
+    var hi = x[0]
+    for (v in x) { if (v < lo) lo = v; if (v > hi) hi = v }
+    if (hi.toLong() - lo > 10_000_000) return x.toList().groupingBy { it }.eachCount().values.map { it.toDouble() }
+    val count = IntArray(hi - lo + 1)
+    val order = IntArray(minOf(x.size, count.size))
+    var k = 0
+    for (v in x) if (count[v - lo]++ == 0) order[k++] = v - lo
+    return List(k) { count[order[it]].toDouble() }
+}
 
 /** Spearman (SD 1/sqrt(n-1)) and tie-corrected Kendall tau-b nulls under random pairing. */
-private fun analyticNull(xa: IntArray, xb: IntArray, ra: DoubleArray, rb: DoubleArray, varied: Boolean): Map<String, NullStat> {
+private fun analyticNull(
+    xa: IntArray, ra: DoubleArray, rb: DoubleArray, varied: Boolean, t: List<Double>, u: List<Double>, tau: () -> Double
+): Map<String, NullStat> {
     val n = xa.size.toDouble()
     if (!varied || xa.size < 4) return emptyMap()
     val sObs = spearmanFromRanks(ra, rb)
     val sSd = 1 / sqrt(n - 1)
-    val t = tieCounts(xa)
-    val u = tieCounts(xb)
     val n0 = n * (n - 1) / 2
     val v0 = n * (n - 1) * (2 * n + 5)
     val varS = (v0 - t.sumOf { it * (it - 1) * (2 * it + 5) } - u.sumOf { it * (it - 1) * (2 * it + 5) }) / 18 +
             t.sumOf { it * (it - 1) } * u.sumOf { it * (it - 1) } / (2 * n * (n - 1)) +
             t.sumOf { it * (it - 1) * (it - 2) } * u.sumOf { it * (it - 1) * (it - 2) } / (9 * n * (n - 1) * (n - 2))
     val kSd = sqrt(varS) / sqrt((n0 - t.sumOf { it * (it - 1) / 2 }) * (n0 - u.sumOf { it * (it - 1) / 2 }))
-    val kObs = kendallTauB(xa, xb)
+    val kObs = tau()
     return linkedMapOf(
         "spearman" to NullStat(sObs, 0.0, sSd, normalSf(sObs / sSd)),
         "kendall_tau_b" to NullStat(kObs, 0.0, kSd, normalSf(kObs / kSd))
@@ -164,9 +193,9 @@ private fun analyticNull(xa: IntArray, xb: IntArray, ra: DoubleArray, rb: Double
 val NULL_METRICS = listOf("jaccard", "kappa", "spearman", "kendall_tau_b")
 
 /** null_calibration.py: observed agreement against its independence null, BH per class, heatmaps. */
-fun nullCalibration(
+internal fun nullCalibration(
     sc: NodeScores, scoreMin: Int, topFrac: Double?, fdr: Double,
-    leavesOnly: Boolean, heatmapMetric: String, out: File
+    leavesOnly: Boolean, heatmapMetric: String, out: File, views: Map<String, ClassView> = classViews(sc)
 ) {
     var idx = sc.nodes.indices.toList()
     if (leavesOnly) {
@@ -176,7 +205,6 @@ fun nullCalibration(
     }
     val suffix = if (leavesOnly) "_leaves" else ""
     val thr = sc.scores.map { flagThreshold(it, scoreMin, topFrac) }
-    val views = CLASSES.associate { (cls, pos) -> cls to ClassView(sc, sc.indicesOf(pos)) }
 
     writeCsv(File(out, "flag_rates$suffix.csv"), idx.map { j ->
         linkedMapOf<String, Any?>("node_key" to sc.nodes[j].key) + CLASSES.associate { (cls, _) ->
@@ -195,7 +223,7 @@ fun nullCalibration(
             val xb = v.values[j]
             val fa = BooleanArray(xa.size) { xa[it] >= thr[i] }
             val fb = BooleanArray(xb.size) { xb[it] >= thr[j] }
-            val res = binaryNull(fa, fb) + analyticNull(xa, xb, v.ranks[i], v.ranks[j], !v.constant[i] && !v.constant[j])
+            val res = binaryNull(fa, fb) + analyticNull(xa, v.ranks[i], v.ranks[j], !v.constant[i] && !v.constant[j], v.ties[i], v.ties[j]) { v.tauOf(i, j) }
             val row = linkedMapOf<String, Any?>(
                 "node_a" to sc.nodes[i].key, "node_b" to sc.nodes[j].key, "cls" to cls,
                 "relation" to relation(sc.nodes[i], sc.nodes[j]),
