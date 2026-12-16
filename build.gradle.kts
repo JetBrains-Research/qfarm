@@ -52,6 +52,15 @@ dependencies {
 
 }
 
+// Commit the jar is built from, stamped into its manifest (tree.jsonl qfarm_commit / qfarm_dirty): git, or TeamCity's
+// BUILD_VCS_NUMBER when the checkout has no .git. Runs read it from the jar, not from the folder they are started in.
+fun gitOutput(vararg args: String): String? = runCatching {
+    providers.exec { commandLine("git", *args); isIgnoreExitValue = true }.standardOutput.asText.get().trim()
+}.getOrNull()
+val buildCommit: String = gitOutput("rev-parse", "HEAD")?.takeIf { it.matches(Regex("[0-9a-f]{40}")) }
+    ?: System.getenv("BUILD_VCS_NUMBER") ?: ""
+val buildDirty: String = gitOutput("status", "--porcelain", "--untracked-files=no")?.let { (it.isNotEmpty()).toString() } ?: ""
+
 tasks.shadowJar {
     archiveBaseName.set("qfarm")
     archiveClassifier.set("")
@@ -61,7 +70,11 @@ tasks.shadowJar {
 
     manifest {
         attributes(
-            "Main-Class" to "org.jetbrains.bio.qfarm.MainKt"
+            "Main-Class" to "org.jetbrains.bio.qfarm.MainKt",
+            "Implementation-Title" to "QFARM",
+            "Implementation-Version" to "$version.${project.findProperty("buildCounter") ?: "0"}",
+            "QFARM-Commit" to buildCommit,
+            "QFARM-Dirty" to buildDirty
         )
     }
 }

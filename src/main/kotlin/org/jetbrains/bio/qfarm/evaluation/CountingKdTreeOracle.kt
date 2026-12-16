@@ -32,7 +32,7 @@ data class KdWeightedCountResult(
 }
 
 class CountingKdTreeOracle(
-    private val points: Array<DoubleArray>,
+    points: Array<DoubleArray>,
     private val labels: IntArray,
     val attributes: List<Int>,
     private val globalBounds: Array<DoubleArray>,
@@ -100,11 +100,18 @@ class CountingKdTreeOracle(
                 globalBounds = globalBounds,
                 discreteInfo = discreteInfo,
                 leafSize = leafSize
-            )
+            ).also { it.source = dataset.data }
         }
     }
 
     val dims: Int = attributes.size
+
+    /** The dataset rows the tree was built from (by identity); row lists from [listRows] index these rows. */
+    var source: List<DoubleArray>? = null
+        private set
+
+    /** Row coordinates, needed only while the tree is built (the leaves keep their own copy); dropped afterwards. */
+    private var pts: Array<DoubleArray> = points
 
     private val baseMin: DoubleArray =
         DoubleArray(dims) { localDim ->
@@ -157,8 +164,28 @@ class CountingKdTreeOracle(
         override val minBounds: DoubleArray,
         override val maxBounds: DoubleArray,
         override val count: Int,
-        override val positiveCount: Int
+        override val positiveCount: Int,
+        /** Coordinates of the leaf's rows, row after row in [indices] order (count x dims), for cache-friendly scans. */
+        val coords: DoubleArray,
+        /** Label of each row of the leaf, in [indices] order. */
+        val positive: BooleanArray
     ) : Node()
+
+    private fun newLeaf(indices: IntArray, minBounds: DoubleArray, maxBounds: DoubleArray, count: Int, positiveCount: Int): LeafNode {
+        val coords = DoubleArray(indices.size * dims)
+        for (i in indices.indices) pts[indices[i]].copyInto(coords, i * dims, 0, dims)
+        return LeafNode(indices, minBounds, maxBounds, count, positiveCount, coords, BooleanArray(indices.size) { labels[indices[it]] == 1 })
+    }
+
+    /** Is leaf row [i] inside the query box (closed test lo <= v <= hi). */
+    private fun leafRowInside(coords: DoubleArray, i: Int, queryMin: DoubleArray, queryMax: DoubleArray): Boolean {
+        val base = i * dims
+        for (d in 0 until dims) {
+            val v = coords[base + d]
+            if (v < queryMin[d] || v > queryMax[d]) return false
+        }
+        return true
+    }
 
     private class InternalNode(
         val left: Node,
@@ -182,6 +209,7 @@ class CountingKdTreeOracle(
 
     init {
         root?.let { refreshWeights(it) }
+        pts = emptyArray()
     }
 
     /**
@@ -247,43 +275,69 @@ class CountingKdTreeOracle(
         queryMax: DoubleArray
     ): Int {
         val rootNode = root ?: return 0
-
         var support = 0
-
-        fun visit(node: Node) {
-            if (!intersects(node.minBounds, node.maxBounds, queryMin, queryMax)) {
-                return
-            }
-
-            if (containedBy(node.minBounds, node.maxBounds, queryMin, queryMax)) {
-                support += node.count
-                return
-            }
-
+        val stack = walkStacks.get()
+        var top = 0
+        stack[top++] = rootNode
+        while (top > 0) {                                   // depth first, left before right (as the recursion)
+            val node = stack[--top]!!
+            if (!intersects(node.minBounds, node.maxBounds, queryMin, queryMax)) continue
+            if (containedBy(node.minBounds, node.maxBounds, queryMin, queryMax)) { support += node.count; continue }
             when (node) {
                 is LeafNode -> {
-                    val idxs = node.indices
-
-                    for (i in idxs.indices) {
-                        val rowIndex = idxs[i]
-                        val p = points[rowIndex]
-
-                        if (pointInside(p, queryMin, queryMax)) {
-                            support++
-                        }
-                    }
+                    val c = node.coords
+                    for (i in 0 until node.count) if (leafRowInside(c, i, queryMin, queryMax)) support++
                 }
-
-                is InternalNode -> {
-                    visit(node.left)
-                    visit(node.right)
-                }
+                is InternalNode -> { stack[top++] = node.right; stack[top++] = node.left }
             }
         }
-
-        visit(rootNode)
-
         return support
+    }
+
+    /**
+     * Sets in [out] the rows covered by the rule, with every bound widened by [widen] (closed test lo - widen <= v <=
+     * hi + widen on the rule's attributes only, the same test as the row scan in coveredRows). Separate from the
+     * counting calls, which are unchanged. Returns false, without touching [out], if a rule attribute is not in the tree.
+     */
+    fun listRows(genotype: Genotype<AttributeGene>, widen: Double, out: java.util.BitSet): Boolean {
+        val min = DoubleArray(dims) { Double.NEGATIVE_INFINITY }
+        val max = DoubleArray(dims) { Double.POSITIVE_INFINITY }
+        val lhs = genotype[0] as RuleSideChromosome
+        for (i in 0 until lhs.length()) {
+            val g = lhs[i]
+            if (g.isDefault) continue
+            val a = g.attributeIndex
+            val d = if (a >= 0 && a < attributeToLocalDim.size) attributeToLocalDim[a] else -1
+            if (d < 0) return false
+            val lo = g.lowerBound - widen
+            val hi = g.upperBound + widen
+            if (lo > min[d]) min[d] = lo                    // two conditions on one attribute: both must hold
+            if (hi < max[d]) max[d] = hi
+        }
+        val rootNode = root ?: return true
+        val stack = walkStacks.get()
+        var top = 0
+        stack[top++] = rootNode
+        while (top > 0) {
+            val node = stack[--top]!!
+            if (!intersects(node.minBounds, node.maxBounds, min, max)) continue
+            if (containedBy(node.minBounds, node.maxBounds, min, max)) { addAllRows(node, out); continue }
+            when (node) {
+                is LeafNode -> {
+                    val c = node.coords
+                    for (i in 0 until node.count) if (leafRowInside(c, i, min, max)) out.set(node.indices[i])
+                }
+                is InternalNode -> { stack[top++] = node.right; stack[top++] = node.left }
+            }
+        }
+        return true
+    }
+
+    private fun addAllRows(node: Node, out: java.util.BitSet) {
+        when (node) {
+            is LeafNode -> for (r in node.indices) out.set(r)
+            is InternalNode -> { addAllRows(node.left, out); addAllRows(node.right, out) }
+        }
     }
 
     fun evaluate(genotype: Genotype<AttributeGene>): KdCountResult {
@@ -324,37 +378,34 @@ class CountingKdTreeOracle(
         var support = 0
         var positiveSupport = 0
         var weighted = 0.0
-
-        fun visit(node: Node) {
-            if (!intersects(node.minBounds, node.maxBounds, queryMin, queryMax)) return
-
+        val stack = walkStacks.get()
+        var top = 0
+        stack[top++] = rootNode
+        while (top > 0) {                                   // depth first, left before right: same summation order as the recursion
+            val node = stack[--top]!!
+            if (!intersects(node.minBounds, node.maxBounds, queryMin, queryMax)) continue
             if (containedBy(node.minBounds, node.maxBounds, queryMin, queryMax)) {
                 support += node.count
                 positiveSupport += node.positiveCount
                 weighted += node.weightedPositives
-                return
+                continue
             }
-
             when (node) {
                 is LeafNode -> {
-                    for (rowIndex in node.indices) {
-                        if (pointInside(points[rowIndex], queryMin, queryMax)) {
+                    val c = node.coords; val pos = node.positive; val idx = node.indices
+                    for (i in 0 until node.count) {
+                        if (leafRowInside(c, i, queryMin, queryMax)) {
                             support++
-                            if (labels[rowIndex] == 1) {
+                            if (pos[i]) {
                                 positiveSupport++
-                                weighted += w?.get(rowIndex) ?: 1.0
+                                weighted += w?.get(idx[i]) ?: 1.0
                             }
                         }
                     }
                 }
-                is InternalNode -> {
-                    visit(node.left)
-                    visit(node.right)
-                }
+                is InternalNode -> { stack[top++] = node.right; stack[top++] = node.left }
             }
         }
-
-        visit(rootNode)
         return KdWeightedCountResult(support, positiveSupport, weighted)
     }
 
@@ -374,6 +425,67 @@ class CountingKdTreeOracle(
         return countSupportOnly(min, max)
     }
 
+    /**
+     * Whether [supportOf] of the rule lies in [lo]..[hi], decided as early as possible; always the same answer as the
+     * exact count. The walk keeps two bounds on the support: covered rows found so far (lower bound) and all rows minus
+     * the rows proven outside the rule (upper bound). A tree part fully inside the rule adds its rows to the first, a
+     * part not touching it to the second, both in one step. The walk stops as soon as the bounds decide: pass when
+     * lower >= lo and upper <= hi, fail when lower > hi or upper < lo.
+     */
+    fun supportWithin(genotype: Genotype<AttributeGene>, lo: Int, hi: Int): Boolean {
+        val (min, max) = queryBuffers.get()
+        if (!fillQueryBounds(genotype = genotype, min = min, max = max)) return 0 in lo..hi
+        return supportWithinBox(min, max, lo, hi)
+    }
+
+    /** [supportWithin] for a query box (also used by tests). */
+    fun supportWithinBox(queryMin: DoubleArray, queryMax: DoubleArray, lo: Int, hi: Int): Boolean {
+        val rootNode = root ?: return 0 in lo..hi
+        if (lo > hi) return false
+        val total = rootNode.count
+        var covered = 0                                   // lower bound of the support
+        var uncovered = 0                                 // total - uncovered = upper bound
+        val stack = walkStacks.get()
+        var top = 0
+        stack[top++] = rootNode
+        while (top > 0) {
+            if (covered >= lo && total - uncovered <= hi) return true
+            if (covered > hi || total - uncovered < lo) return false
+            val node = stack[--top]!!
+            if (!intersects(node.minBounds, node.maxBounds, queryMin, queryMax)) { uncovered += node.count; continue }
+            if (containedBy(node.minBounds, node.maxBounds, queryMin, queryMax)) { covered += node.count; continue }
+            when (node) {
+                is LeafNode -> {
+                    val c = node.coords
+                    for (i in 0 until node.count) {
+                        if (leafRowInside(c, i, queryMin, queryMax)) {
+                            covered++
+                            if (covered > hi) return false
+                            if (covered >= lo && total - uncovered <= hi) return true
+                        } else {
+                            uncovered++
+                            if (total - uncovered < lo) return false
+                            if (covered >= lo && total - uncovered <= hi) return true
+                        }
+                    }
+                }
+                is InternalNode -> {
+                    stack[top++] = node.right
+                    stack[top++] = node.left
+                }
+            }
+        }
+        return covered in lo..hi                          // walk finished: covered is the exact support
+    }
+
+    /** Per-thread stack for [supportWithinBox]; a depth-first walk holds at most depth + 1 nodes. */
+    private val walkStacks: ThreadLocal<Array<Node?>> = ThreadLocal.withInitial { arrayOfNulls<Node>(treeDepth(root) + 2) }
+
+    private fun treeDepth(node: Node?): Int = when (node) {
+        null, is LeafNode -> 1
+        is InternalNode -> 1 + maxOf(treeDepth(node.left), treeDepth(node.right))
+    }
+
     // test purpose only
     fun supportRange(
         queryMin: DoubleArray,
@@ -390,45 +502,30 @@ class CountingKdTreeOracle(
 
         var support = 0
         var positiveSupport = 0
-
-        fun visit(node: Node) {
-            if (!intersects(node.minBounds, node.maxBounds, queryMin, queryMax)) {
-                return
-            }
-
+        val stack = walkStacks.get()
+        var top = 0
+        stack[top++] = rootNode
+        while (top > 0) {                                   // depth first, left before right (as the recursion)
+            val node = stack[--top]!!
+            if (!intersects(node.minBounds, node.maxBounds, queryMin, queryMax)) continue
             if (containedBy(node.minBounds, node.maxBounds, queryMin, queryMax)) {
                 support += node.count
                 positiveSupport += node.positiveCount
-                return
+                continue
             }
-
             when (node) {
                 is LeafNode -> {
-                    val idxs = node.indices
-
-                    for (i in idxs.indices) {
-                        val rowIndex = idxs[i]
-                        val p = points[rowIndex]
-
-                        if (pointInside(p, queryMin, queryMax)) {
+                    val c = node.coords; val pos = node.positive
+                    for (i in 0 until node.count) {
+                        if (leafRowInside(c, i, queryMin, queryMax)) {
                             support++
-
-                            if (labels[rowIndex] == 1) {
-                                positiveSupport++
-                            }
+                            if (pos[i]) positiveSupport++
                         }
                     }
                 }
-
-                is InternalNode -> {
-                    visit(node.left)
-                    visit(node.right)
-                }
+                is InternalNode -> { stack[top++] = node.right; stack[top++] = node.left }
             }
         }
-
-        visit(rootNode)
-
         return KdCountResult(support, positiveSupport)
     }
 
@@ -440,8 +537,8 @@ class CountingKdTreeOracle(
     ): Int {
         val idealMid = (from + to) ushr 1
 
-        val leftAtMid = points[indices[idealMid - 1]][dim]
-        val rightAtMid = points[indices[idealMid]][dim]
+        val leftAtMid = pts[indices[idealMid - 1]][dim]
+        val rightAtMid = pts[indices[idealMid]][dim]
 
         if (leftAtMid != rightAtMid) {
             return idealMid
@@ -451,8 +548,8 @@ class CountingKdTreeOracle(
         var bestDistance = Int.MAX_VALUE
 
         for (i in from + 1 until to) {
-            val left = points[indices[i - 1]][dim]
-            val right = points[indices[i]][dim]
+            val left = pts[indices[i - 1]][dim]
+            val right = pts[indices[i]][dim]
 
             if (left != right) {
                 val distance = kotlin.math.abs(i - idealMid)
@@ -487,7 +584,7 @@ class CountingKdTreeOracle(
 
         for (i in from until to) {
             val rowIndex = indices[i]
-            val p = points[rowIndex]
+            val p = pts[rowIndex]
 
             for (d in 0 until dims) {
                 val v = p[d]
@@ -501,7 +598,7 @@ class CountingKdTreeOracle(
         }
 
         if (count <= leafSize) {
-            return LeafNode(
+            return newLeaf(
                 indices = indices.copyOfRange(from, to),
                 minBounds = minBounds,
                 maxBounds = maxBounds,
@@ -517,7 +614,7 @@ class CountingKdTreeOracle(
         )
 
         if (splitDim < 0) {
-            return LeafNode(
+            return newLeaf(
                 indices = indices.copyOfRange(from, to),
                 minBounds = minBounds,
                 maxBounds = maxBounds,
@@ -530,7 +627,7 @@ class CountingKdTreeOracle(
             from = from,
             to = to,
             dim = splitDim,
-            points = points
+            points = pts
         )
 
         val mid =
@@ -575,22 +672,6 @@ class CountingKdTreeOracle(
         }
 
         return -1
-    }
-
-    private fun pointInside(
-        point: DoubleArray,
-        queryMin: DoubleArray,
-        queryMax: DoubleArray
-    ): Boolean {
-        for (d in 0 until dims) {
-            val v = point[d]
-
-            if (v < queryMin[d] || v > queryMax[d]) {
-                return false
-            }
-        }
-
-        return true
     }
 
     private fun intersects(

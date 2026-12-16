@@ -8,6 +8,7 @@ import org.jetbrains.bio.qfarm.output.OutputManager
 import org.jetbrains.bio.qfarm.output.fronts.buildExportRows
 import org.jetbrains.bio.qfarm.output.fronts.exportAllRuleFormats
 import org.jetbrains.bio.qfarm.output.logs.RuleTreeJsonWriter
+import org.jetbrains.bio.qfarm.output.logs.RHS
 import org.jetbrains.bio.qfarm.output.tree.RULE_TREE_ROOT
 import org.jetbrains.bio.qfarm.output.tree.exportLeafRules
 import org.jetbrains.bio.qfarm.output.tree.drawTreeSvg
@@ -19,10 +20,12 @@ import org.jetbrains.bio.qfarm.util.validate.LoadedRulesFile
 import java.io.File
 
 fun runValidation(
-    loaded: LoadedRulesFile
+    loaded: LoadedRulesFile,
+    skipFailedChildren: Boolean = false
 ) {
     val start =
         System.nanoTime()
+    val startedAt = java.time.Instant.now()
 
     val timestamp =
         java.time.LocalDateTime.now()
@@ -34,13 +37,14 @@ fun runValidation(
 
     OUTPUT = OutputManager(
         baseDir =
-            File("results"),
+            File(org.jetbrains.bio.qfarm.params.outputParams.outDir),
         runName =
             "validation_${hp.runName}_$timestamp"
     )
 
     OUTPUT.init()
     org.jetbrains.bio.qfarm.evaluation.fronts.FrontMetrics.reset()
+    org.jetbrains.bio.qfarm.evolution.coverage.CoveredRowsCache.reset()
 
 
     RULE_JSON_WRITER =
@@ -49,10 +53,13 @@ fun runValidation(
         )
 
     RULE_JSON_WRITER.writeMetadata(
+        // the bounds applied to this data (= the search's with --rhs-from search); the search's request is kept
         rhs =
-            loaded.metadata.rhs,
+            RHS(columnNames[rightAttrIndex], rightGene.lowerBound, rightGene.upperBound,
+                given = loaded.metadata.rhs.given),
         hp =
-            hp
+            hp,
+        nRows = datasetWithHeader.labels.size
     )
 
     RULE_TREE_ROOT.children.clear()
@@ -102,9 +109,11 @@ fun runValidation(
 
     VALIDATION_PROGRESS.randomBaselineFinished()
 
-    reevaluateTree(
-        loaded.rules
+    val skipped = reevaluateTree(
+        loaded.rules,
+        skipFailedChildren
     )
+    val skippedNames = skipped.map { attrs -> attrs.map { columnNames[it] } }
 
     /*
      * All rule evolutions and validation checks are complete.
@@ -124,7 +133,10 @@ fun runValidation(
             columnNames
         )
 
-    exportAllRuleFormats(rows)
+    // final_rules_table.csv with the verdict of every node (status, dist)
+    exportAllRuleFormats(rows, idToNode
+        .filterValues { n -> n.steps.lastOrNull()?.meta?.containsKey("failure") == true }   // not the START row
+        .mapValues { (_, n) -> org.jetbrains.bio.qfarm.output.validate.verdictOf(n) })
 
     writeTxtValidated(
         rows =
@@ -142,7 +154,9 @@ fun runValidation(
                 .hyperparameters
                 .runName,
         file =
-            OUTPUT.rulesTreeValidatedTxt
+            OUTPUT.rulesTreeValidatedTxt,
+        skipped =
+            skippedNames.takeIf { skipFailedChildren }
     )
 
     val elapsed =
@@ -154,6 +168,10 @@ fun runValidation(
     println(
         "\nVALIDATION RUNTIME: $elapsed s"
     )
+
+    // tree.jsonl as for search, with each node's verdict, so scripts and analyze can read a validation
+    org.jetbrains.bio.qfarm.output.export.writeTreeJsonl(RULE_TREE_ROOT, OUTPUT.treeJsonl, startedAt, elapsed, idToNode,
+        validationOf = loaded.metadata.hyperparameters.runName, skippedParentFail = skippedNames.takeIf { skipFailedChildren })
 
     RULE_JSON_WRITER.writeSummary(
         runtimeSeconds =

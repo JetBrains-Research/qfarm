@@ -274,6 +274,14 @@ class ValidationProgressLogger(
         printProgress(timing)
     }
 
+    /** A rule skipped by --skip-failed-children: counted as done (failed), not timed. */
+    fun ruleSkipped(depth: Int) {
+        processedRules++
+        failedRules++
+        removeCompletedRule(depth = depth)
+        refreshTotals()
+    }
+
     /**
      * Called after all rules have been validated and before exports begin.
      */

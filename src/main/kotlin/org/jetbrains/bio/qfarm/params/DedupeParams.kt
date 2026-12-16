@@ -13,12 +13,14 @@ enum class DedupeKey {
 }
 
 /**
- * Duplicate rules of a full evolution's final front, removed once after the evolution. Cheap evolutions are never
- * affected.
+ * Duplicate rules of a full evolution's final front, removed once after the evolution. With [cheap] (--dedupe-cheap
+ * on, the default) the final fronts of cheap evolutions are cleaned the same way before they are scored and ranked.
  */
 @Serializable
 data class DedupeParams(
     val key: DedupeKey = DedupeKey.ROWS,
+    /** Also clean the final fronts of cheap evolutions (same key); default on since C33, false = earlier versions. */
+    val cheap: Boolean = true,
 ) {
     /** Cleaning of the final front is requested. */
     val final: Boolean get() = key != DedupeKey.OFF

@@ -17,8 +17,8 @@ Needs **Java 21 or newer**. Older Java fails at startup with `LinkageError` /
 ```bash
 mkdir -p ~/.qfarm && cd ~/.qfarm
 curl -fL -o qfarm.jar \
-  "https://teamcity.jetbrains.com/guestAuth/app/rest/builds/buildType:BioLabs_QFarm,number:29/artifacts/content/qfarm-0.1.29.jar"
-shasum -a 256 qfarm.jar   # 0.1.29: 9383f661a3b679429de329ad1b3888e0620d3afa32576782632e0b2ee33bcd9c
+  "https://teamcity.jetbrains.com/guestAuth/app/rest/builds/buildType:BioLabs_QFarm,number:31,branch:(default:any)/artifacts/content/qfarm-0.1.31.jar"
+shasum -a 256 qfarm.jar   # 0.1.31: 0bdddd2a1283be3a95e63cecc56c2d660cadd226443734979bb9697abbf6fcb5
 # Wrapper script. The locale flags stop the text reports printing 0,95 for 0.95.
 printf '#!/bin/sh\nexec java -Duser.language=en -Duser.country=US $QFARM_JAVA_OPTS -jar "$HOME/.qfarm/qfarm.jar" "$@"\n' > qfarm
 chmod +x qfarm
@@ -26,12 +26,12 @@ chmod +x qfarm
 
 To get a newer build from `main`, find the latest build number and artifact name, then use them in the URL above:
 `curl -s -H 'Accept: application/json' 'https://teamcity.jetbrains.com/guestAuth/app/rest/builds/buildType:BioLabs_QFarm,status:SUCCESS,count:1?fields=number,artifacts(file(name))'`.
-These instructions were verified on 0.1.29. On a newer build, check `java -jar qfarm.jar search --help`.
+These instructions were verified on 0.1.31. On a newer build, check `java -jar qfarm.jar search --help`.
 
 ## 2. Run it
 
-The engine has **no output flag**. It writes to `./results/<name>_<timestamp>/`, so `cd` to the
-directory where you want results first.
+The engine writes to `./results/<name>_<timestamp>/`. Pass `--out <dir>` to `search` or `validate`
+to write the run folder into another directory.
 
 **a. Check first, always** (takes seconds):
 ```bash
@@ -40,15 +40,26 @@ directory where you want results first.
 - It prints per-column quantiles, the resolved target range, `Positive labels: k / n` and
   `STATUS: READY|WARNING|ERROR`.
 - Do not search on `ERROR`. `WARNING` is searchable.
-- **If positive labels are 0 or n, do not search.** A range matching no rows, or every row, makes the
-  engine throw `Failed requirement` and then hang without exiting. `check` only warns about it.
+- **Remove columns that are not real predictors before the search**: sample or patient IDs, row
+  indices (e.g. `Unnamed: 0` from pandas), dates of entry, and leaky proxies of the target (a column
+  derived from it, such as an age group when the target is age). Pass them to `--excl-cols`. `check`
+  warns about ID-like columns (name `id` / `*_id` / `*ID`, or whole numbers that differ in every
+  row), but only you can spot a leaky proxy: read the column list. An ID left in can give rules that
+  look significant and even validate.
+- **If positive labels are 0 or n, do not search.** A range matching no rows, or every row, leaves
+  no AUC to compute; `check` reports it as an `ERROR` and `search` stops with the same message.
+- **Read `Positive labels: k / n` and tell the user when the smaller class is small** (`check` warns
+  below 20 rows). With few positives the tests have little power: real attributes are missed, and an
+  empty or small tree does not mean there is no signal. Suggest more rows or a wider target range
+  before searching. The same holds for a validation dataset.
 - The target range is closed (`lo ≤ y ≤ hi`). On a target with many ties, `90,100` can label far more
   than 10% of rows, because every row equal to the cut-off value is included. Read `k / n`.
 - Input can be `.csv`, `.tsv`, `.csv.gz` or `.tsv.gz`.
 - Non-numeric columns are ignored, and a text token such as `NA` makes its whole column non-numeric.
-- `check` only warns about empty cells, but `search` **aborts** on any missing value in a predictor
-  column (`contains NaN or Infinity`). Drop those rows, or `--excl-cols` the columns. Rows with a missing target
-  are dropped automatically.
+  `check` warns about each such column, with the first bad value and its data row.
+- A missing value in a predictor column is an `ERROR` in `check` (with `--rhs`), and `search` stops on
+  it before the search starts, naming the columns and the first rows. Drop those rows, or
+  `--excl-cols` the columns. Rows with a missing target are dropped automatically.
 
 **b. Search.** Use these defaults unless the user asks otherwise. Always pass the second line:
 `--max-first-children` and `--max-children` override the engine's own defaults.
@@ -68,10 +79,16 @@ Runs take seconds to hours. Run long ones in the background and read progress fr
 - Output goes to `results/validation_myrun_<ts>/validation_summary.txt`.
 - All settings of the original run are restored from `log.jsonl`. Settings that an older log lacks
   take the current defaults, so validating an older run uses the current method.
-- Pass `log.jsonl`, **not** `tree.jsonl`; the engine crashes on the latter.
-- The validation CSV must contain the target column and **every column that appears in a rule**.
-  Otherwise the engine aborts with `Unknown attribute X`. Either add the columns, or re-run the
-  search with `--excl-cols` set to the columns the validation set lacks.
+- Pass `log.jsonl`, **not** `tree.jsonl`; the engine stops with a parse error (`Cannot read …`) on the latter.
+- The validation CSV must contain the target column and **every column that appears in a rule**,
+  as numeric columns. Otherwise `validate` stops and names the columns. Either fix the columns, or
+  re-run the search with `--excl-cols` set to the columns the validation set lacks.
+- By default the target range and the support limits are the search's absolute values. When the
+  validation data is distributed differently or has a different size, pass `--rhs-from recompute`
+  (the search's percentile or `MIN`/`MAX` request is applied to the validation data) and
+  `--support-from scale` (support limits keep the same share of the rows).
+- Each node's verdict is in the `status` and `dist` columns of the validation run's
+  `final_rules_table.csv` and in its `tree.jsonl`; no need to parse `validation_summary.txt`.
 - See §4 for what validation actually tests; it is **not** a re-scoring of the original intervals.
 
 ## 3. How the engine works (the mental model behind every parameter)
@@ -138,7 +155,7 @@ cheap epochs can double the cheap phase; `--max-epochs-cheap 1` turns them off.
 | Flag | Default | Intuition |
 |---|---|---|
 | `--rhs` | — | Target column (numeric). |
-| `--rhs-range-percentile` | — | `lo,hi`, numbers 0–100; fractions work (`90.5,100`). `90,100` = "top 10%". The quantile is converted to an absolute value once, and that value is what gets stored and reused by `validate`. |
+| `--rhs-range-percentile` | — | `lo,hi`, numbers 0–100; fractions work (`90.5,100`). `90,100` = "top 10%". The quantile is converted to an absolute value once, and that value is what gets stored and reused by `validate` (`validate --rhs-from recompute` takes the quantile of the validation data instead). |
 | `--rhs-range` | — | Absolute range `lo,hi`. `MIN`/`MAX` stand for the column's extremes, e.g. `4.0,MAX`. Use it when the threshold has a meaning in the domain, for example a fixed limit. Give exactly one of the two range flags. |
 | `--excl-cols` | — | Comma-separated columns kept out of rules: IDs, row indices, leaky proxies of the target (a column derived from y finds a trivial perfect rule and crowds out everything else), and columns the validation set lacks. |
 | `--name` | `test_run` | Prefix of the results directory. A `/` creates subfolders: `tuning/run1` writes to `results/tuning/run1_<ts>/`. |
@@ -156,8 +173,9 @@ the tree. Asking for "low values" is just `0,10`.
 | `--min-support` | 1 | Fewest rows a rule's antecedent may match. **The most useful overfitting guard.** At 1, the pure end of each front is a handful of rows with confidence 1.0, and these inflate AUC on the search set and fail validation. A sensible floor is ~1–2% of n, or ≥ 10–20 rows. It also narrows the random-AUC null, which keeps the comparison fair. |
 | `--max-support` | 1 000 000 | Most rows a rule's antecedent may match. Lower it (e.g. 2–5 × #positives) to drop the broad, low-confidence end of the front and focus on enriched pockets. |
 
-Support is an **absolute row count**. When the validation set has a different size, pass scaled
-`--min-support`/`--max-support` to `validate` (it otherwise reuses the search values).
+Support is an **absolute row count**. When the validation set has a different size, use
+`validate --support-from scale` (same share of the rows) or pass `--min-support`/`--max-support`
+(it otherwise reuses the search values).
 
 ### 3.3 Tree size and significance
 
@@ -250,8 +268,9 @@ In `results/<name>_<ts>/`:
     Each bin is coloured by the epoch whose rules cover it (legend at the top of the file; blue =
     epoch 1, red = 2, green = 3, orange = 4, mixed shares blend). The colours are 256-colour ANSI
     codes: read the file with `cat` or `less -R`, or strip them (see below) to show it as plain text.
-- `representative_rules_table.tsv`: the engine's own sample of front rules. It has readable ranges,
-  support, confidence, lift, TP/FP/TN/FN and `epoch`, and is grouped by `attributes`.
+- `representative_rules_table.tsv`: the engine's own sample of front rules, **for leaf nodes only**
+  (a node with children is not in it; use `tree.jsonl` or `final_rules_table.csv` for every node). It
+  has readable ranges, support, confidence, lift, TP/FP/TN/FN and `epoch`, and is grouped by `attributes`.
 - `tree.jsonl`: the full fronts. Each `"type":"node"` line has `key`, `nID`, `depth`, `parent_key`,
   `attributes`, `rules[]` and `final_front` (intercept and fit status; `fit_fallback: true` means
   the node fell back to count scores). Each rule has `tp`, `fp`, `tn`, `fn`, `support`,
@@ -302,9 +321,9 @@ especially for small or very pure rules. Claims are most credible when the effec
 validation dataset, and when no cell of the table is nearly empty.
 
 **Validation.** For every node, `validate` **re-runs the evolution** for the same attribute set on
-the validation data. It uses the original run's hyperparameters, seed, stop, epoch, score and duplicate settings and **absolute**
-target range (not a re-computed percentile, so a shifted validation distribution changes the
-positive rate). It then re-tests the node the same way as in the search: depth 1 against a fresh
+the validation data. It uses the original run's hyperparameters, seed, stop, epoch, score and duplicate settings and, by
+default, its **absolute** target range (not a re-computed percentile, so a shifted validation
+distribution changes the positive rate; `--rhs-from recompute` re-computes it). It then re-tests the node the same way as in the search: depth 1 against a fresh
 random null, with Bonferroni × the number of depth-1 nodes, and deeper nodes with DeLong against the
 re-fitted parent. Statuses:
 - `OK`: significant again, and the re-fitted ranges sit where the original ones did.

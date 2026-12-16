@@ -1,5 +1,6 @@
 package org.jetbrains.bio.qfarm
 
+import com.github.ajalt.clikt.core.CliktError
 import io.jenetics.util.RandomRegistry
 import org.jetbrains.bio.qfarm.core.AttributeGene
 import org.jetbrains.bio.qfarm.evolution.EvolutionEnvironment
@@ -44,7 +45,9 @@ fun initEnvironment(
     dataPath: String,
     rhsName: String,
     rhsRange: Pair<Double?, Double?>? = null,          // nullable endpoints
-    rhsPercentiles: Pair<Double, Double>? = null       // 0.0–1.0
+    rhsPercentiles: Pair<Double, Double>? = null,      // 0.0–1.0
+    /** How the RHS range is named in the error when it selects every row or none (validate: the original run's). */
+    rhsOrigin: String = "The RHS range"
 ) {
     println("initEnvironment called with:")
     println("  dataset = $dataPath")
@@ -59,7 +62,30 @@ fun initEnvironment(
 
     columnNames = datasetWithHeader.header
     rightAttrIndex = columnNames.indexOf(rhsName)
-    require(rightAttrIndex >= 0) { "Right-hand-side column '$rhsName' not found." }
+    if (rightAttrIndex < 0) {
+        val why = datasetWithHeader.ignoredColumns[rhsName]
+        throw CliktError(
+            if (why != null) "Right-hand-side column '$rhsName' of $dataPath was not loaded: $why. " +
+                    "QFARM drops a column with any non-numeric cell (e.g. NA); clean that column or its rows."
+            else "Right-hand-side column '$rhsName' not found in $dataPath."
+        )
+    }
+
+    // missing / infinite predictor values: stop here with the column names (the fitness index would fail later)
+    val nonFinite = org.jetbrains.bio.qfarm.util.nonFinitePredictorCells(datasetWithHeader, rightAttrIndex)
+    if (nonFinite.isNotEmpty()) {
+        val cols = nonFinite.keys.map { columnNames[it] }
+        val details = nonFinite.entries.take(10).joinToString("\n") { (c, rows) ->
+            "  ${columnNames[c]}: ${rows.size} empty or non-finite cell(s), data rows ${rows.take(5).joinToString(", ")}" +
+                    if (rows.size > 5) ", ..." else ""
+        } + if (nonFinite.size > 10) "\n  ... and ${nonFinite.size - 10} more column(s)" else ""
+        throw CliktError(
+            "${cols.size} predictor column(s) of $dataPath have empty or non-finite values " +
+                    "(data row 1 = first row after the header):\n$details\n" +
+                    "QFARM does not support missing predictor values: drop those rows, or exclude the columns with " +
+                    "--excl-cols ${cols.joinToString(",")}"
+        )
+    }
 
     datasetWithHeader = removeRowsWithNaNRHS(datasetWithHeader, rightAttrIndex)
 
@@ -126,7 +152,17 @@ fun initEnvironment(
     )
 
     val positives = datasetWithHeader.labels.sum()
-    println("Positive labels: $positives / ${datasetWithHeader.labels.size}")
+    val nRows = datasetWithHeader.labels.size
+    println("Positive labels: $positives / $nRows")
+
+    // AUC (random baseline, DeLong) needs both classes: stop here with a plain message instead of failing later
+    if (positives == 0 || positives == nRows) {
+        val range = "$rhsName ∈ [$rhsLo, $rhsHi]"
+        throw CliktError(
+            if (positives == 0) "$rhsOrigin $range selects no rows of $dataPath (0 positives): AUC is undefined. Choose a range that contains some rows."
+            else "$rhsOrigin $range covers all $nRows rows of $dataPath (0 negatives): AUC is undefined. Choose a narrower range."
+        )
+    }
 
     GLOBAL_ENV = EvolutionEnvironment(
         datasetWithHeader = datasetWithHeader,

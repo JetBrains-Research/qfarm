@@ -2,7 +2,6 @@ package org.jetbrains.bio.qfarm.output.tree
 
 fun buildTooltip(
     node: RuleTreeNode,
-    cumulativeImprovement: Map<RuleTreeNode, Double>,
     header: List<String>
 ): String {
 
@@ -10,28 +9,20 @@ fun buildTooltip(
         header.getOrNull(it) ?: "attr#$it"
     } ?: "START"
 
-    val delta = node.steps.lastOrNull()
-        ?.meta?.get("improvement")
-        ?.toString()?.toDoubleOrNull()
-
-    val total = cumulativeImprovement[node]
+    val auc = nodeAuc(node)
 
     val p = pValue(node)
 
     return buildString {
         append("Addition: $name")
 
-        if (delta != null) {
-            append("\nΔ area = ${"%.4f".format(delta)}")
-        }
-
-        if (total != null && total > 0.0) {
-            append("\nTotal area = ${"%.4f".format(total)}")
+        if (auc != null) {
+            append("\nAUC = ${"%.4f".format(auc)}")
         }
 
         if (p != null) {
             append("\np-value = ${"%.6f".format(p)}")
-            append(if (p < 0.05) " (✓ significant)" else " (✗ ns)")
+            append(if (isSignificant(node) == true) " (✓ significant)" else " (✗ ns)")
         }
     }
 }

@@ -36,37 +36,18 @@ internal object DeLongCalculator {
             "At least 2 negative samples required for DeLong test"
         }
 
-        // --- Step 1: Split positives and negatives once ---
-        val positives1 = ArrayList<Double>()
-        val negatives1 = ArrayList<Double>()
+        val m = positives
+        val n = negatives
 
-        val positives2 = ArrayList<Double>()
-        val negatives2 = ArrayList<Double>()
-
-        for (i in labels.indices) {
-            if (labels[i] == 1) {
-                positives1.add(scores1[i])
-                positives2.add(scores2[i])
-            } else {
-                negatives1.add(scores1[i])
-                negatives2.add(scores2[i])
-            }
-        }
-
-        require(positives1.isNotEmpty() && negatives1.isNotEmpty()) {
-            "Need at least one positive and one negative sample"
-        }
-
-        val m = positives1.size
-        val n = negatives1.size
-
-        // --- Step 2: Compute AUCs using existing utility ---
-        val auc1 = AUC.compute(labels, scores1)
-        val auc2 = AUC.compute(labels, scores2)
+        // --- Step 2: Compute AUCs; the midranks of all rows are computed once and reused in step 3 ---
+        val ranksAll1 = Midrank.compute(scores1)
+        val ranksAll2 = Midrank.compute(scores2)
+        val auc1 = AUC.fromRanks(labels, ranksAll1)
+        val auc2 = AUC.fromRanks(labels, ranksAll2)
 
         // --- Step 3: Compute contributions ---
-        val (v10_1, v01_1) = computeContributionsFast(labels, scores1)
-        val (v10_2, v01_2) = computeContributionsFast(labels, scores2)
+        val (v10_1, v01_1) = computeContributionsFast(labels, scores1, ranksAll1)
+        val (v10_2, v01_2) = computeContributionsFast(labels, scores2, ranksAll2)
 
         // --- Step 4: Compute variances ---
         val var1 =
@@ -83,11 +64,15 @@ internal object DeLongCalculator {
                     covariance(v01_1, v01_2) / n
 
         // --- Step 6: Compute z-score ---
-        val denominator = sqrt(var1 + var2 - 2 * cov)
+        // the variance of the difference is >= 0 in theory; rounding could make it slightly negative (sqrt -> NaN),
+        // which only happens when both scores rank the rows (almost) identically: treat it like 0 (no evidence)
+        val varianceDiff = var1 + var2 - 2 * cov
+        val noVariance = !(varianceDiff > 0.0)
+        val denominator = if (noVariance) 0.0 else sqrt(varianceDiff)
 
         val deltaAuc = auc2 - auc1
 
-        val zEffect = if (denominator == 0.0) {
+        val zEffect = if (noVariance) {
             0.0
         } else {
             deltaAuc / denominator
@@ -95,7 +80,7 @@ internal object DeLongCalculator {
 
         val normal = NormalDistribution()
 
-        val pTwoSided = if (denominator == 0.0) {
+        val pTwoSided = if (noVariance) {
             1.0
         } else {
             // TODO: see both one-sided ..., 2min(.,.)
@@ -103,7 +88,7 @@ internal object DeLongCalculator {
         }
 
         // One-sided: H1: AUC2 > AUC1
-        val pOneSided = if (denominator == 0.0) {
+        val pOneSided = if (noVariance) {
             1.0
         } else {
             normal.cumulativeProbability(-zEffect)
@@ -123,34 +108,35 @@ internal object DeLongCalculator {
 
     private fun computeContributionsFast(
         labels: IntArray,
-        scores: DoubleArray
+        scores: DoubleArray,
+        ranksAll: DoubleArray
     ): Pair<DoubleArray, DoubleArray> {
 
         val n = scores.size
 
-        val ranksAll = Midrank.compute(scores)
+        val m = labels.count { it == 1 }
+        val nNeg = n - m
 
-        val positiveScores = ArrayList<Double>()
-        val negativeScores = ArrayList<Double>()
+        val positiveScores = DoubleArray(m)
+        val negativeScores = DoubleArray(nNeg)
 
-        val positiveIndices = ArrayList<Int>()
-        val negativeIndices = ArrayList<Int>()
+        val positiveIndices = IntArray(m)
+        val negativeIndices = IntArray(nNeg)
 
+        var p = 0
+        var q = 0
         for (i in 0 until n) {
             if (labels[i] == 1) {
-                positiveScores.add(scores[i])
-                positiveIndices.add(i)
+                positiveScores[p] = scores[i]
+                positiveIndices[p++] = i
             } else {
-                negativeScores.add(scores[i])
-                negativeIndices.add(i)
+                negativeScores[q] = scores[i]
+                negativeIndices[q++] = i
             }
         }
 
-        val m = positiveScores.size
-        val nNeg = negativeScores.size
-
-        val ranksPos = Midrank.compute(positiveScores.toDoubleArray())
-        val ranksNeg = Midrank.compute(negativeScores.toDoubleArray())
+        val ranksPos = Midrank.compute(positiveScores)
+        val ranksNeg = Midrank.compute(negativeScores)
 
         val v10 = DoubleArray(m)
         val v01 = DoubleArray(nNeg)

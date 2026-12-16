@@ -56,25 +56,21 @@ fun ensurePath(prefix: List<Int>): RuleTreeNode {
 /** Plots rendered ahead of [recordStep] (in parallel for the children of one node). null value = rendering failed. */
 class PrerenderedPlots(val plots: RenderedFrontPlots?)
 
-/** The meta [recordStep] stores and passes to the plots: adds deltaArea, totalArea, pValue and auc. */
-private fun enrichMeta(prefixNode: RuleTreeNode, meta: Map<String, Any?>): Map<String, Any?> {
-    val deltaArea = meta["improvement"]?.toString()?.toDoubleOrNull() ?: 0.0
-    val parentTotal = prefixNode.steps.lastOrNull()?.meta?.get("totalArea")?.toString()?.toDoubleOrNull() ?: 0.0
+/** The meta [recordStep] stores and passes to the plots: adds pValue and auc. */
+private fun enrichMeta(meta: Map<String, Any?>): Map<String, Any?> {
     val deLong = meta["deLong"] as? DeLongResult
     return meta + mapOf(
-        "deltaArea" to deltaArea,
-        "totalArea" to parentTotal + deltaArea,
         "pValue" to (deLong?.pOneSided ?: meta["randomAucAdjustedP"]),
         "auc" to (deLong?.auc2 ?: meta["auc"])
     )
 }
 
-private fun stepTitle(prefix: List<Int>, addition: Int, deltaArea: Double) =
-    "Front shift: ${readLHS(prefix + addition)}\n" + "Δ area = ${"%.4f".format(deltaArea)}"
+private fun stepTitle(prefix: List<Int>, addition: Int) =
+    "Front shift: ${readLHS(prefix + addition)}"
 
 /**
  * Renders the plots of one step without touching the rule tree, so the children of a node can be
- * rendered in parallel before they are recorded one by one. The prefix node must already exist.
+ * rendered in parallel before they are recorded one by one.
  */
 fun renderStepPlots(
     prefix: List<Int>,
@@ -83,15 +79,14 @@ fun renderStepPlots(
     parentScoredFront: ScoredFront?,
     meta: Map<String, Any?>
 ): PrerenderedPlots {
-    val enrichedMeta = enrichMeta(ensurePath(prefix), meta)
-    val deltaArea = enrichedMeta["deltaArea"] as Double
+    val enrichedMeta = enrichMeta(meta)
     return PrerenderedPlots(
         renderFrontPlots(
             parentScoredFront = parentScoredFront,
             childScoredFront = scoredFront,
             attrs = prefix + addition,
             deLong = meta["deLong"] as? DeLongResult,
-            title = stepTitle(prefix, addition, deltaArea),
+            title = stepTitle(prefix, addition),
             meta = enrichedMeta
         )
     )
@@ -118,9 +113,7 @@ fun recordStep(
     // ------------------------------------------------------------
     // 1) Compute metrics (the same meta the prerendered plots got)
     // ------------------------------------------------------------
-    val enrichedMeta = enrichMeta(prefixNode, meta)
-    val deltaArea = enrichedMeta["deltaArea"] as Double
-    val totalArea = enrichedMeta["totalArea"] as Double
+    val enrichedMeta = enrichMeta(meta)
     val deLong = meta["deLong"] as? DeLongResult
 
     // ------------------------------------------------------------
@@ -138,7 +131,7 @@ fun recordStep(
         childScoredFront = scoredFront,
         attrs = prefix + addition,
         deLong = deLong,
-        title = stepTitle(prefix, addition, deltaArea),
+        title = stepTitle(prefix, addition),
         meta = enrichedMeta
     )
 
@@ -166,8 +159,6 @@ fun recordStep(
         prefix = prefix,
         addition = addition,
         depth = additionNode.depth,
-        deltaArea = deltaArea,
-        totalArea = totalArea,
         deLong = deLong,
         label = additionNode.label,
         frontUrl = additionNode.plots?.combinedUrl,

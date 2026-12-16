@@ -1,25 +1,26 @@
 package org.jetbrains.bio.qfarm.output.tree
 
-fun nodeImprovement(node: RuleTreeNode): Double {
+import org.jetbrains.bio.qfarm.params.hp
+
+/** The node's AUC as stored in its meta (the value of tree.jsonl `auc`); null for the root. */
+fun nodeAuc(node: RuleTreeNode): Double? {
     return node.steps.lastOrNull()
         ?.meta
-        ?.get("improvement")
+        ?.get("auc")
         ?.toString()
         ?.toDoubleOrNull()
-        ?.takeIf { it > 0.0 }
-        ?: 0.0
 }
 
-fun cumulativeImprovement(root: RuleTreeNode): Map<RuleTreeNode, Double> {
+/** AUC of every node of the tree that has one. */
+fun nodeAucs(root: RuleTreeNode): Map<RuleTreeNode, Double> {
     val result = mutableMapOf<RuleTreeNode, Double>()
 
-    fun compute(node: RuleTreeNode, parentTotal: Double) {
-        val total = parentTotal + nodeImprovement(node)
-        result[node] = total
-        node.children.forEach { compute(it, total) }
+    fun walk(node: RuleTreeNode) {
+        nodeAuc(node)?.let { result[node] = it }
+        node.children.forEach { walk(it) }
     }
 
-    compute(root, 0.0)
+    walk(root)
     return result
 }
 
@@ -31,6 +32,7 @@ fun pValue(node: RuleTreeNode): Double? {
         ?.toDoubleOrNull()
 }
 
+/** p below `--alpha-threshold`, the threshold search and validate decide with; null without a p-value. */
 fun isSignificant(node: RuleTreeNode): Boolean? {
-    return pValue(node)?.let { it < 0.05 }
+    return pValue(node)?.let { it < hp.alphaThreshold }
 }

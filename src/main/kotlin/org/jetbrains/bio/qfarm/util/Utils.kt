@@ -13,43 +13,26 @@ fun computeSortedColumns(dataset: List<DoubleArray>): List<DoubleArray> {
         throw IllegalArgumentException("Inconsistent row lengths in dataset")
     }
 
-    // Collect finite values per column
-    val columns = Array(cols) { ArrayList<Double>(rows) }
-
+    // Collect the non-NaN values per column into plain arrays (sorted below; -0.0 sorts before 0.0, as before)
+    val columns = Array(cols) { DoubleArray(rows) }
+    val counts = IntArray(cols)
     for (r in 0 until rows) {
         val row = dataset[r]
         for (c in 0 until cols) {
             val v = row[c]
-            if (!v.isNaN()) {
-                columns[c].add(v)
-            }
+            if (!v.isNaN()) columns[c][counts[c]++] = v
         }
     }
+    for (c in 0 until cols) require(counts[c] > 0) { "Column $c contains only NaN values" }
 
     // Sort each column independently
     val sortedColumns = ArrayList<DoubleArray>(cols)
-
+    for (c in 0 until cols) sortedColumns.add(if (counts[c] == rows) columns[c] else columns[c].copyOf(counts[c]))
     if (cols > 10 && rows > 10_000) {
         // Parallel sort for large problems
-        IntStream.range(0, cols).parallel().forEach { c ->
-            val col = columns[c]
-            col.sort()
-        }
-        for (c in 0 until cols) {
-            require(columns[c].isNotEmpty()) {
-                "Column $c contains only NaN values"
-            }
-            sortedColumns.add(columns[c].toDoubleArray())
-        }
+        IntStream.range(0, cols).parallel().forEach { c -> sortedColumns[c].sort() }
     } else {
-        for (c in 0 until cols) {
-            val col = columns[c]
-            require(col.isNotEmpty()) {
-                "Column $c contains only NaN values"
-            }
-            col.sort()
-            sortedColumns.add(col.toDoubleArray())
-        }
+        sortedColumns.forEach { it.sort() }
     }
 
     return sortedColumns

@@ -65,8 +65,16 @@ class AnalyzeCommand : CliktCommand(name = "analyze") {
         .choice("log1p_z", "z", "rank_z")
     private val rowLinkageOpt by option("--row-linkage", help = "Default: ward.").choice("ward", "average")
     private val rowBootstrapsOpt by option("--row-bootstraps", metavar = "COUNT", help = "Default: 50.").int()
+    private val rowFloat by option("--row-float",
+        help = "Store the row-to-row distances as 4-byte floats instead of 8-byte doubles. Halves the memory of row " +
+               "clustering; distances keep about 7 significant digits, so in rare near-ties the clusters can differ " +
+               "slightly from the default. Default: off.").flag()
+    private val rowMax by option("--row-max", metavar = "COUNT",
+        help = "If a class has more than COUNT rows, cluster a random sample of COUNT of them (seeded by --seed); the " +
+               "row cluster files then list only the sampled rows. Bounds the memory: about COUNT^2 * 8 bytes " +
+               "(* 4 with --row-float). 0 = all rows. Default: 0.").int().default(0)
 
-    // old names of the four options above, kept so that existing scripts still run
+    // old names of the first four options above, kept so that existing scripts still run
     private val oldClass by option("--donor-class", hidden = true).choice("positive", "negative", "both", "none")
     private val oldTransform by option("--donor-transform", hidden = true).choice("log1p_z", "z", "rank_z")
     private val oldLinkage by option("--donor-linkage", hidden = true).choice("ward", "average")
@@ -90,6 +98,10 @@ class AnalyzeCommand : CliktCommand(name = "analyze") {
         System.setProperty("java.awt.headless", "true")
         try {
             analyze()
+        } catch (e: IllegalArgumentException) {
+            // a bad input (missing file, wrong data, malformed tree) is a one-line error, not a stack trace
+            System.err.println("Error: ${e.message ?: e}")
+            exitProcess(1)
         } catch (e: Throwable) {
             e.printStackTrace()
             exitProcess(1)
@@ -99,11 +111,17 @@ class AnalyzeCommand : CliktCommand(name = "analyze") {
 
     private fun analyze() {
         val treeFile = File(treePath)
+        require(treeFile.isFile) { "$treePath does not exist or is not a file." }
         val out = outOpt?.let(::File) ?: File(treeFile.absoluteFile.parentFile, "analysis")
-        out.mkdirs()
         val topFrac = flagTopFrac.takeIf { it > 0 }
 
         val run = loadTreeJsonl(treeFile)
+        if (run.nodes.isEmpty()) {
+            // a search that found no rules is a normal result: nothing to analyze, exit 0, no analysis folder (as validate, #43)
+            println("The search found no rules ($treePath has no nodes); nothing to analyze.")
+            return
+        }
+        out.mkdirs()
         println("${run.nodes.size} nodes from $treeFile")
         val sc = computeScores(run, dataPath, out)
         if (sc.nodes.size < 2) {
@@ -111,8 +129,10 @@ class AnalyzeCommand : CliktCommand(name = "analyze") {
             return
         }
 
-        pairwiseAgreement(sc, flagScoreMin, topFrac, out)
-        nullCalibration(sc, flagScoreMin, topFrac, fdr, leavesOnly, heatmapMetric, out)
+        classViews(sc).let { views ->      // shared by both agreement phases, released before the clustering
+            pairwiseAgreement(sc, flagScoreMin, topFrac, out, views)
+            nullCalibration(sc, flagScoreMin, topFrac, fdr, leavesOnly, heatmapMetric, out, views)
+        }
 
         val rowParams = ClusterParams(kMin..kMax, kFixed, rowBootstraps, seed)
         val classes = when (rowClass) {
@@ -122,7 +142,7 @@ class AnalyzeCommand : CliktCommand(name = "analyze") {
         }
         for (cls in classes) {
             clusterRows(sc, cls, rowTransform, rowLinkage, minClusterSize, minClusterFrac,
-                flagScoreMin, topFrac, rowParams, out)
+                flagScoreMin, topFrac, rowParams, out, floatDistances = rowFloat, maxRows = rowMax)
         }
         clusterNodes(sc, nodeMetric, nodeLinkage, flagScoreMin, topFrac, ClusterParams(kMin..kMax, kFixed, nodeBootstraps, seed), out)
 

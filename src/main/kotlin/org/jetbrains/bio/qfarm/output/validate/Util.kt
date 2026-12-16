@@ -51,3 +51,13 @@ fun collectAttrs(node: RuleTreeNode): List<String> {
 
     return attrs.reversed()
 }
+
+/** Validation verdict of a node: status (OK, MISSING:..., ROC_FAIL, DIST_FAIL, PARENT_FAIL) and smoothed-Spearman distance. */
+data class Verdict(val status: String, val distance: Double?)
+
+fun verdictOf(node: RuleTreeNode): Verdict {
+    val meta = node.steps.lastOrNull()?.meta
+    val failure = meta?.get("failure") as? String ?: "OK"
+    val validated = meta?.get("validation") as? Boolean ?: true
+    return Verdict(if (validated) "OK" else failure, meta?.get("distributionDistance") as? Double)
+}

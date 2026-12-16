@@ -134,6 +134,9 @@ fun runEvolution(
                         cfg.fixedAttributes
                     )
                 )
+                // no rule is replaced for its age: the Jenetics default (70) threw away long-surviving front rules
+                // and put unchecked random rules in their place; within a run no rule can reach generationCount
+                .maximalPhenotypeAge(generationCount.toLong())
                 .survivorsSelector(NSGA2Selector.ofVec())
                 .offspringSelector(NSGA2Selector.ofVec())
                 .build()

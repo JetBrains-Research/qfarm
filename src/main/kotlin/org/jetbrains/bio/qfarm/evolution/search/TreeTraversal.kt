@@ -228,9 +228,9 @@ fun treeTraversal(prefix: List<Int>) {
         val childMeta = candidates.map { candidate ->
             mapOf(
                 "depth" to prefix.size + 1,
-                "improvement" to candidate.improvement,
                 "deLong" to candidate.deLong,
                 "auc" to candidate.auc,
+                "testAuc" to candidate.testAuc,
                 "randomAucP" to candidate.randomAucP,
                 "randomAucAdjustedP" to candidate.randomAucAdjustedP,
                 "randomAucPass" to candidate.randomAucPass

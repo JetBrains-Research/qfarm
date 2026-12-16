@@ -10,7 +10,6 @@ import org.jetbrains.bio.qfarm.util.numericRuleString
 import org.jetbrains.bio.qfarm.util.stripAnsi
 import org.jetbrains.letsPlot.geom.geomLine
 import org.jetbrains.letsPlot.geom.geomPoint
-import org.jetbrains.letsPlot.geom.geomPolygon
 import org.jetbrains.letsPlot.ggsize
 import org.jetbrains.letsPlot.intern.Plot
 import org.jetbrains.letsPlot.label.ggtitle
@@ -21,7 +20,6 @@ import org.jetbrains.letsPlot.scale.guides
 import org.jetbrains.letsPlot.scale.scaleColorManual
 import org.jetbrains.letsPlot.scale.scaleShapeManual
 import org.jetbrains.letsPlot.tooltips.layerTooltips
-import kotlin.math.max
 
 
 fun buildParetoFrontPlotCombined(
@@ -100,101 +98,12 @@ fun buildParetoFrontPlotCombined(
         )
     }
 
-    // ---------------- Between-front fill clipped to [xL, xR] with vertical edges ----------------
-
-    val parentSeries = seriesList.find { it.name.equals("Parent", ignoreCase = true) }
-    val childSeries  = seriesList.firstOrNull { !it.name.equals("Parent", ignoreCase = true) }
-    if (parentSeries != null && childSeries != null) {
-        val pPts = extractSortedPoints(parentSeries, dataset)
-        val cPts = extractSortedPoints(childSeries, dataset)
-
-        val px = pPts.map { it.x }
-        val py = pPts.map { it.y }
-        val cx = cPts.map { it.x }
-        val cy = cPts.map { it.y }
-
-
-        if (px.isNotEmpty() && py.isNotEmpty() && cx.isNotEmpty() && cy.isNotEmpty()) {
-
-            fun interpY(xs: List<Int>, ys: List<Double>, x: Int): Double? {
-                if (xs.isEmpty()) return null
-                if (xs.size == 1) return if (x == xs[0]) ys[0] else null
-                if (x < xs.first() || x > xs.last()) return null
-                var i = 0
-                while (i < xs.lastIndex && xs[i + 1] < x) i++
-                val x0 = xs[i]; val y0 = ys[i]
-                val x1 = xs[i + 1]; val y1 = ys[i + 1]
-                val dx = x1 - x0
-                return if (dx == 0) max(y0, y1) else y0 + (x - x0) * (y1 - y0) / dx
-            }
-
-            // Overlap window
-            val xL = maxOf(cx.first(), px.first())
-            val xR = minOf(cx.last(),  px.last())
-            if (xL < xR) {
-                val xsBreaks = buildSet {
-                    add(xL); add(xR)
-                    cx.forEach { if (it in xL..xR) add(it) }
-                    px.forEach { if (it in xL..xR) add(it) }
-                }.toMutableList().sorted()
-
-                val oX = mutableListOf<Int>(); val oY = mutableListOf<Double>(); val oGrp = mutableListOf<String>()
-                val bX = mutableListOf<Int>(); val bY = mutableListOf<Double>(); val bGrp = mutableListOf<String>()
-                var gidOrange = 0
-                var gidBlue = 0
-
-                for (k in 0 until xsBreaks.lastIndex) {
-                    val a = xsBreaks[k]
-                    val b = xsBreaks[k + 1]
-                    val ycA = interpY(cx, cy, a) ?: continue
-                    val ycB = interpY(cx, cy, b) ?: continue
-                    val ypA = interpY(px, py, a) ?: continue
-                    val ypB = interpY(px, py, b) ?: continue
-
-                    val width = b - a
-                    if (width <= 0.0) continue
-
-                    val areaChild  = width * (ycA + ycB) / 2.0
-                    val areaParent = width * (ypA + ypB) / 2.0
-
-                    val tX = arrayListOf(a, b, b, a)
-                    val tY = arrayListOf(ycA, ycB, ypB, ypA)
-
-                    if (areaChild > areaParent) {
-                        gidOrange++; val g = "o-$gidOrange"
-                        repeat(4) { oGrp += g }; oX += tX; oY += tY
-                    } else {
-                        gidBlue++;  val g = "b-$gidBlue"
-                        repeat(4) { bGrp += g }; bX += tX; bY += tY
-                    }
-                }
-
-                if (oX.isNotEmpty()) {
-                    val orangeData = mapOf("x" to oX, "y" to oY, "grp" to oGrp)
-                    plot += geomPolygon(
-                        data = orangeData,
-                        fill = "#ff7f0e",
-                        alpha = 0.20,
-                        size = 0.0
-                    ) { x = "x"; y = "y"; group = "grp" }
-                }
-                if (bX.isNotEmpty()) {
-                    val blueData = mapOf("x" to bX, "y" to bY, "grp" to bGrp)
-                    plot += geomPolygon(
-                        data = blueData,
-                        fill = "#1f77b4",
-                        alpha = 0.20,
-                        size = 0.0
-                    ) { x = "x"; y = "y"; group = "grp" }
-                }
-            }
-        }
-    }
+    fun sortedPoints(s: PFSeries) = extractSortedPoints(s, dataset)
 
     // ---------------- Series: lines + points ----------------
 
     seriesList.forEachIndexed { _, s ->
-        val pts = extractSortedPoints(s, dataset)
+        val pts = sortedPoints(s)
         val n = pts.size
         if (n == 0) return@forEachIndexed
 

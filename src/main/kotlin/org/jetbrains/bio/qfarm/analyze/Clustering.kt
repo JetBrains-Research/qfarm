@@ -2,6 +2,7 @@ package org.jetbrains.bio.qfarm.analyze
 
 import java.io.File
 import java.util.SplittableRandom
+import java.util.stream.IntStream
 import kotlin.math.ceil
 import kotlin.math.ln1p
 import kotlin.math.max
@@ -25,7 +26,13 @@ fun shortName(node: TreeNode): String = node.attributes.joinToString(" + ") { a 
     parts.joinToString("_")
 }
 
-private fun sub(d: Array<DoubleArray>, idx: IntArray) = Array(idx.size) { i -> DoubleArray(idx.size) { j -> d[idx[i]][idx[j]] } }
+/** [size] of [rows] drawn at random without replacement (seeded, its own generator), in their original order. */
+private fun sampleRows(rows: IntArray, size: Int, seed: Long): IntArray {
+    val a = rows.copyOf()
+    val r = SplittableRandom(seed xor 0x5DEECE66DL)
+    for (i in 0 until size) { val j = i + r.nextInt(a.size - i); val t = a[i]; a[i] = a[j]; a[j] = t }
+    return a.copyOf(size).also { it.sort() }
+}
 
 private fun zScoreColumns(x: Array<DoubleArray>): Array<DoubleArray> {
     val cols = x.firstOrNull()?.size ?: 0
@@ -57,17 +64,27 @@ private fun writeMatrix(file: File, keys: List<String>, m: Array<DoubleArray>) =
 fun clusterRows(
     sc: NodeScores, cls: String, transformName: String, linkageName: String,
     minClusterSize: Int, minClusterFrac: Double, scoreMin: Int, topFrac: Double?,
-    p: ClusterParams, out: File
+    p: ClusterParams, out: File, floatDistances: Boolean = false, maxRows: Int = 0
 ) {
-    val rows = sc.indicesOf(cls == "positive")
+    val all = sc.indicesOf(cls == "positive")
+    val rows = if (maxRows in 1 until all.size) sampleRows(all, maxRows, p.seed) else all
+    if (rows.size < all.size) println("row clustering, $cls: ${all.size} rows, a random sample of ${rows.size} is clustered (--row-max)")
+    val need = 2 * DistMatrix.bytes(rows.size, floatDistances)   // the distance matrix and the clustering's working copy
+    val heap = Runtime.getRuntime().maxMemory()
+    if (rows.size > DistMatrix.MAX_POINTS || need > heap) {
+        println("row clustering, $cls: ${rows.size} rows need about %.1f GB for the distances, the Java heap allows %.1f GB; skipped. "
+            .format(need / 1e9, heap / 1e9) + "Use --row-max to cluster a sample, --row-float to halve the memory, or a larger heap (java -Xmx...).")
+        return
+    }
     val nodes = sc.nodes
     val raw = Array(rows.size) { r -> DoubleArray(nodes.size) { sc.scores[it][rows[r]].toDouble() } }
     val z = transform(raw, transformName)
-    val d = euclid(z)
+    val d = DistMatrix.euclid(z, floatDistances)
     val n = rows.size
     val minSize = max(minClusterSize, ceil(minClusterFrac * n).toInt())
     val rng = SplittableRandom(p.seed)
-    println("row clustering, $cls: $n rows, ${nodes.size} nodes, min cluster size $minSize")
+    println("row clustering, $cls: $n rows, ${nodes.size} nodes, min cluster size $minSize" +
+            if (floatDistances) ", distances stored as floats (--row-float)" else "")
 
     val tree = linkage(d, linkageName)
     val kRows = mutableListOf<Map<String, Any?>>()
@@ -78,7 +95,7 @@ fun clusterRows(
         val lab = IntArray(n) { if (sizes.getValue(cut[it]) >= minSize) cut[it] else 0 }
         val real = lab.indices.filter { lab[it] > 0 }.toIntArray()
         val nReal = real.map { lab[it] }.distinct().size
-        val s = if (nReal >= 2) silhouette(sub(d, real), IntArray(real.size) { lab[real[it]] }) else Double.NaN
+        val s = if (nReal >= 2) silhouette(d, IntArray(real.size) { lab[real[it]] }, real) else Double.NaN
         kRows += linkedMapOf("k_cut" to k, "clusters_kept" to nReal, "outlier_rows" to n - real.size, "silhouette" to s)
         if (nReal >= 2 && (best == null || s > best.first || p.kFixed != null)) best = Triple(s, k, lab)
     }
@@ -96,7 +113,7 @@ fun clusterRows(
     val stabCnt = IntArray(ids.size)
     repeat(p.bootstraps) {
         val idx = IntArray(n) { rng.nextInt(n) }.distinct().sorted().toIntArray()
-        val lb = linkage(sub(d, idx), linkageName).cut(k)
+        val lb = linkage(d.sub(idx), linkageName, inPlace = true).cut(k)
         val byQ = lb.indices.groupBy { lb[it] }.values.map { it.toSet() }
         for ((ci, c) in ids.withIndex()) {
             val a = idx.indices.filter { lab[idx[it]] == c }.toSet()
@@ -143,35 +160,61 @@ fun clusterRows(
 }
 
 /** items x features booleans -> Jaccard distance (0/0 -> 1, diagonal 0). */
-private fun jaccardDistance(f: List<BooleanArray>): Array<DoubleArray> {
+internal fun jaccardDistance(f: List<BooleanArray>): Array<DoubleArray> {
     val s = f.map { v -> v.count { it } }
-    return Array(f.size) { i ->
-        DoubleArray(f.size) { j ->
-            if (i == j) 0.0 else {
-                val inter = f[i].indices.count { f[i][it] && f[j][it] }
-                val union = s[i] + s[j] - inter
-                1 - if (union > 0) inter.toDouble() / union else 0.0
-            }
-        }
+    val d = Array(f.size) { DoubleArray(f.size) }
+    for (i in f.indices) for (j in i + 1 until f.size) {      // symmetric: one half, mirrored
+        val a = f[i]
+        val b = f[j]
+        var inter = 0
+        for (k in a.indices) if (a[k] && b[k]) inter++
+        val union = s[i] + s[j] - inter
+        d[i][j] = 1 - if (union > 0) inter.toDouble() / union else 0.0
+        d[j][i] = d[i][j]
     }
+    return d
+}
+
+/** Average ranks (1-based, ties share their mean rank) of integer scores, by counting: the same values as rankData. */
+internal fun rankInts(x: IntArray): DoubleArray {
+    val r = DoubleArray(x.size)
+    if (x.isEmpty()) return r
+    var lo = x[0]
+    var hi = x[0]
+    for (v in x) { if (v < lo) lo = v; if (v > hi) hi = v }
+    if (hi.toLong() - lo > 10_000_000) return rankData(DoubleArray(x.size) { x[it].toDouble() })
+    val count = IntArray(hi - lo + 1)
+    for (v in x) count[v - lo]++
+    val avg = DoubleArray(count.size)
+    var i = 0                                                   // first sorted position of the value
+    for (c in count.indices) if (count[c] > 0) {
+        val j = i + count[c] - 1
+        avg[c] = (i + j) / 2.0 + 1
+        i = j + 1
+    }
+    for (k in x.indices) r[k] = avg[x[k] - lo]
+    return r
 }
 
 /** items x rows scores -> 1 - Spearman correlation (constant item -> 1). */
-private fun spearmanDistance(x: List<DoubleArray>): Array<DoubleArray> {
+internal fun spearmanDistance(x: List<IntArray>): Array<DoubleArray> {
     val r = x.map { v ->
-        val rk = rankData(v)
+        val rk = rankInts(v)
         val m = rk.average()
         DoubleArray(rk.size) { rk[it] - m }
     }
     val norm = r.map { v -> sqrt(v.sumOf { it * it }) }
-    return Array(x.size) { i ->
-        DoubleArray(x.size) { j ->
-            if (i == j) 0.0 else {
-                val c = r[i].indices.sumOf { r[i][it] * r[j][it] } / (norm[i] * norm[j])
-                (1 - if (c.isNaN()) 0.0 else c).coerceIn(0.0, 2.0)
-            }
-        }
+    val d = Array(x.size) { DoubleArray(x.size) }
+    for (i in x.indices) for (j in i + 1 until x.size) {      // symmetric: one half, mirrored
+        val a = r[i]
+        val b = r[j]
+        var dot = 0.0
+        for (k in a.indices) dot += a[k] * b[k]
+        val c = dot / (norm[i] * norm[j])
+        d[i][j] = (1 - if (c.isNaN()) 0.0 else c).coerceIn(0.0, 2.0)
+        d[j][i] = d[i][j]
     }
+    return d
 }
 
 /** Node clusters per class from row-level agreement, with bootstrap stability. */
@@ -189,7 +232,7 @@ fun clusterNodes(
     // rows: the rows of the class (possibly resampled); returns nodes x nodes distance
     fun distance(rows: IntArray): Array<DoubleArray> =
         if (metric == "jaccard") jaccardDistance(nodes.indices.map { j -> BooleanArray(rows.size) { sc.scores[j][rows[it]] >= thr[j] } })
-        else spearmanDistance(nodes.indices.map { j -> DoubleArray(rows.size) { sc.scores[j][rows[it]].toDouble() } })
+        else spearmanDistance(nodes.indices.map { j -> IntArray(rows.size) { sc.scores[j][rows[it]] } })
 
     fun chooseK(d: Array<DoubleArray>): Pair<Int, Double> {
         p.kFixed?.let { return it to Double.NaN }
@@ -219,8 +262,12 @@ fun clusterNodes(
 
         val co = Array(nodes.size) { DoubleArray(nodes.size) }
         val aris = DoubleArray(p.bootstraps)
+        // resamples drawn first, in the same order as one after another (same random sequence); then clustered in parallel
+        val samples = Array(p.bootstraps) { IntArray(rows.size) { rows[rng.nextInt(rows.size)] } }
+        val labels = arrayOfNulls<IntArray>(p.bootstraps)
+        IntStream.range(0, p.bootstraps).parallel().forEach { b -> labels[b] = linkage(distance(samples[b]), linkageName).cut(k) }
         for (b in 0 until p.bootstraps) {
-            val lb = linkage(distance(IntArray(rows.size) { rows[rng.nextInt(rows.size)] }), linkageName).cut(k)
+            val lb = labels[b]!!
             for (i in nodes.indices) for (j in nodes.indices) if (lb[i] == lb[j]) co[i][j] += 1.0
             aris[b] = ari(lab, lb)
         }

@@ -24,14 +24,19 @@ import org.jetbrains.bio.qfarm.util.readLHS
  * that order, so the outputs are written in the same order as before.
  */
 fun reevaluateTree(
-    rows: List<RuleTreeRow>
-) {
+    rows: List<RuleTreeRow>,
+    /** --skip-failed-children: rules with a failed ancestor are not re-evolved and not recorded (PARENT_FAIL anyway). */
+    skipFailedChildren: Boolean = false
+): List<List<Int>> {
+    val skipped = mutableListOf<List<Int>>()
     val frontMap =
         mutableMapOf<List<Int>, ScoredFront>()
 
     val failureMap =
         mutableMapOf<List<Int>, String>()
 
+    // Bonferroni divisor of the level-1 test: the depth-1 rules validated (the tests run on the new data),
+    // deliberately not search's number of evolved depth-1 candidates (README, validation_summary.txt)
     val level1TestCount =
         rows.count { row ->
             row.rule.size == 1
@@ -40,24 +45,36 @@ fun reevaluateTree(
     val decodedRows =
         rows.map { row -> row to decodeRule(row) }
 
-    val siblingsByPrefix: Map<List<Int>, List<DecodedRule>> =
-        decodedRows.groupBy({ it.second.prefix }, { it.second })
-
     val evaluated =
         mutableMapOf<List<Int>, EvaluatedRule>()
 
     for ((row, decoded) in decodedRows) {
 
+        val ancestorFailure = failureMap[decoded.prefix]
+        if (skipFailedChildren && ancestorFailure != null && ancestorFailure != "OK") {
+            failureMap[decoded.attrs] = "PARENT_FAIL"
+            skipped += decoded.attrs
+            println("\n$CYAN ⏭  Skipped (an ancestor failed, --skip-failed-children): ${readLHS(decoded.attrs)} $RESET")
+            VALIDATION_PROGRESS.ruleSkipped(decoded.attrs.size)
+            continue
+        }
+
         if (decoded.attrs !in evaluated) {
-            val group =
-                siblingsByPrefix.getValue(decoded.prefix)
-                    .filter { it.attrs !in evaluated }
+            // the first rule of a depth: all parents (one depth up) are recorded, so the whole depth runs at once.
+            // Rules that --skip-failed-children will skip are left out (their parent's verdict is known now).
+            val depthRules =
+                decodedRows.asSequence().map { it.second }
+                    .filter { it.attrs.size == decoded.attrs.size && it.attrs !in evaluated }
+                    .filter { d ->
+                        val f = failureMap[d.prefix]
+                        !(skipFailedChildren && f != null && f != "OK")
+                    }
                     .distinctBy { it.attrs }
+                    .toList()
 
             evaluated +=
-                evaluateSiblings(
-                    prefix = decoded.prefix,
-                    group = group,
+                evaluateLevel(
+                    groups = depthRules.groupBy { it.prefix },
                     frontMap = frontMap,
                     level1TestCount = level1TestCount
                 )
@@ -336,4 +353,5 @@ fun reevaluateTree(
             )
         )
     }
+    return skipped
 }

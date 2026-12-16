@@ -108,12 +108,16 @@ when it loads the file.
 
 | Option | Values | Formats |
 |---|---|---|
-| `--rhs-range` | Absolute values. `MIN` and `MAX` stand for the column's extremes. | `4.0,8.0`, `4.0..8.0`, `[4.0,8.0]`, `MIN,8.0`, `4.0,MAX`, `MIN,MAX` |
+| `--rhs-range` | Absolute values. `MIN` and `MAX` stand for the column's extremes in the loaded dataset. For `validate`, see [Target range and support limits](#target-range-and-support-limits). | `4.0,8.0`, `4.0..8.0`, `[4.0,8.0]`, `MIN,8.0`, `4.0,MAX`, `MIN,MAX` |
 | `--rhs-range-percentile` | Two numbers from 0 to 100. Fractions such as `90.5` are allowed. `MIN` and `MAX` are not accepted: use `0` and `100`. | `80,100`, `80..100`, `[80,100]` |
 
 Both ranges are closed: a row is inside the range when `lo <= y <= hi`. QFARM converts a percentile
 range to absolute values once. On a target with many tied values, the range can therefore label more
 rows than the percentages suggest. Check `Positive labels` in the `check` output.
+
+`final_rules_summary.txt` and `validation_summary.txt` show the range the way it was given. A
+percentile range looks like `y ∈ [80%, 100%], i.e. [15.01, 25.64]`. An absolute range looks like
+`y ∈ [15, 30], i.e. 80% to 100% of this dataset`.
 
 In zsh, quote a range in brackets: `--rhs-range-percentile "[90,100]"`.
 
@@ -153,7 +157,8 @@ java -jar qfarm.jar check --data data.csv --rhs y --rhs-range 4.0,MAX
 - the dataset structure and a preprocessing summary;
 - descriptive statistics and quantiles of each numeric column;
 - the RHS check and the label distribution, when `--rhs` is given;
-- data quality issues, for example missing values, constant columns and non-finite values;
+- data quality issues, for example missing values, constant columns, non-finite values, dropped
+  columns and columns that look like identifiers;
 - the discrete columns;
 - the status: `READY`, `WARNING` or `ERROR`.
 
@@ -174,17 +179,26 @@ Numbers have at most five decimal places.
 | Status | Last lines of the report | Meaning |
 |---|---|---|
 | `READY` | `Dataset is ready for QFARM.` | `check` found no problems. |
-| `WARNING` | `Dataset is usable, but potential issues were detected.` | The dataset is usable, but `check` found possible issues: missing values, constant columns, unusual RHS coverage or other non-blocking properties. Two of them do block `search` (see below). |
-| `ERROR` | `Dataset/configuration is not ready for QFARM.` | The dataset or the options are not usable, and `check` exits with a non-zero status. Causes: the dataset cannot be parsed, it has no usable numeric column, the RHS column does not exist, the RHS range is invalid, both range options are given, or a value is `Infinity` or `-Infinity`. |
+| `WARNING` | `Dataset is usable, but potential issues were detected.` | The dataset is usable, but `check` found possible issues: missing values, constant columns, unusual RHS coverage, the issues in [Warnings](#warnings), or other non-blocking properties. |
+| `ERROR` | `Dataset/configuration is not ready for QFARM.` | The dataset or the options are not usable, and `check` exits with a non-zero status. Causes: the dataset cannot be parsed, it has no usable numeric column, the RHS column does not exist, the RHS range is invalid, both range options are given, or a value is `Infinity` or `-Infinity`. With `--rhs`, the causes in [Errors that stop `search`](#errors-that-stop-search) are errors too. |
 
-### Warnings that block `search`
+### Warnings
 
-`check` reports these two problems as warnings, but `search` fails on them:
+| Warning | Meaning |
+|---|---|
+| A column is dropped | QFARM drops a column that has any cell that is not a number or empty, for example `NA`, `null`, `inf` or text. The warning names the first such value and its data row. `search` and `validate` list these columns under "Ignored columns" in the same way. |
+| A column looks like an identifier | Its name is `id`, ends in `_id` or `ID`, or it holds whole numbers that differ in every row, in at least 20 rows. An identifier used as a predictor can give false rules. Leave it out with `--excl-cols`. `check` does not test the RHS column. |
+| The smaller class has fewer than 20 rows | The smaller class is the positives or the negatives. With so few rows the tests have little power. Real attributes can be missed, so a small or empty tree does not mean that there is no signal. |
 
-- **A missing value in a predictor column.** `search` aborts with `contains NaN or Infinity`. Drop
-  those rows, or leave the column out with `--excl-cols`.
-- **An RHS range that contains no row or every row.** `search` throws `Failed requirement` and then
-  hangs without exiting. Choose a range where `Positive labels` is above 0 and below the row count.
+### Errors that stop `search`
+
+`search` and `validate` stop on these two problems with a message and a non-zero exit status:
+
+- **A missing or infinite value in a predictor column.** They stop before the random-AUC baseline
+  and name the columns and the first data rows. Drop those rows, or leave the columns out with
+  `--excl-cols`. Rows with a missing RHS value are dropped automatically.
+- **An RHS range that contains no row or every row.** The AUC needs both classes. Choose a range
+  where `Positive labels` is above 0 and below the row count.
 
 ---
 
@@ -227,6 +241,7 @@ search does these four things:
 | Option | Default | Meaning |
 |---|---|---|
 | `--name` | `test_run` | The name of the run. Results go to `results/<name>_<yyyyMMdd_HHmmss>/`. A `/` in the name creates subfolders: `--name tuning/friedman` writes to `results/tuning/friedman_<timestamp>/`. |
+| `--out` | `results` | The folder in which QFARM creates the run folder: `<out>/<name>_<yyyyMMdd_HHmmss>/`. QFARM creates the folder if it does not exist. A relative path is relative to the current folder. |
 | `--seed` | 42 | The seed of the random number generators. The evolutions run on several threads, so two runs with the same seed can still give slightly different trees. |
 | `--svg-max-nodes` | 2000 | The largest tree, root included, for which QFARM draws `full_tree.dot` and `full_tree.svg`. `0` never draws, `-1` always draws. See [Tree picture](#tree-picture). |
 
@@ -237,7 +252,7 @@ search does these four things:
 | `--excl-cols` | none | Columns that never appear in a rule. |
 | `--min-support` | 1 | The fewest records that a rule must match. |
 | `--max-support` | 1000000 | The most records that a rule may match. |
-| `--max-width` | 1.0 | The largest normalized width of an interval on a continuous attribute. A value below 1 together with `--roc-comp c` prints a warning: every child rule must then cut the new attribute. |
+| `--max-width` | 1.0 | The largest normalized width of an interval on a continuous attribute: greater than 0.0001 and at most 1. A value below 1 together with `--roc-comp c` prints a warning: every child rule must then cut the new attribute. |
 | `--max-depth` | 2 | The most attributes in the antecedent of a rule. |
 | `--max-children` | 1 | The most children of an internal node. |
 | `--max-first-children` | 4 | The most children of the root. |
@@ -253,12 +268,19 @@ search does these four things:
 | `--prob-mutation` | 0.75 | The probability that mutation changes a gene. |
 | `--std-mutation` | 0.02 | The standard deviation of the mutation step. |
 
-The generation options are caps. The stop criterion usually ends an evolution earlier.
+The generation options are caps of one run. The stop criterion usually ends a run earlier. Every
+online epoch is a run of its own, with its own cap and stop criterion. So a full evolution runs at
+most `--max-epochs` times `--evo-full-gen` generations, and a cheap one at most `--max-epochs-cheap`
+times `--evo-cheap-gen`. `tree.jsonl` reports the cap per epoch (`max_generations`), the total over
+the epochs (`generations`) and the number of epochs (`epochs_run`).
+
+No rule is replaced for its age. QFARM sets the age limit of the Jenetics library
+(`maximalPhenotypeAge`, default 70) to the generation cap of the run.
 
 ### Stop criterion
 
 The criterion is from Rudenko and Schoenauer (2004). In every generation, d is the largest crowding
-distance among the individuals of the first front. An evolution stops once the standard deviation of
+distance among the individuals of the first front. An evolution run, that is one online epoch, stops once the standard deviation of
 d over the last `--stop-window` generations is at most this limit:
 
 ```text
@@ -333,7 +355,9 @@ attribute passed the parent comparison.
 | `--cheap-score` | `same` | How cheap candidates are ranked. `same`: the `--roc-score`, on all rules of the cheap front. `count`: the number of covering rules. |
 
 `count` is the default of `--level1-score` because its null distribution is tighter. With it, weak
-single attributes keep their power. With the fitted score, they were lost on noisy data.
+single attributes keep their power. With the fitted score, they were lost on noisy data. Only the
+test uses this score. The node's reported `auc` is always the AUC of its `--roc-score` score, which
+its children are compared against. `tree.jsonl` keeps the tested AUC in `test_auc`.
 
 The fit starts with coordinate descent and ends with projected Newton steps. It stops when the
 largest projected gradient is below 1e-9. A node can fall back to the count score. It does so when
@@ -344,7 +368,8 @@ fit status of each node (see [tree.jsonl](#treejsonl)).
 
 | Option | Default | Meaning |
 |---|---|---|
-| `--dedupe` | `rows` | `rows`: rules of a full front that select exactly the same rows are reduced to one, once, after the evolution. QFARM keeps the rule of the earliest epoch, then the one with the fewest conditions, then the one with the best Wilson lower bound. `off`: keep all rules. Cheap evolutions are not affected. |
+| `--dedupe` | `rows` | `rows`: rules of a full front that select exactly the same rows are reduced to one, once, after the evolution. QFARM keeps the rule of the earliest epoch, then the one with the fewest conditions, then the one with the best Wilson lower bound. `off`: keep all rules, also on cheap fronts. |
+| `--dedupe-cheap` | `on` | `on`: the final fronts of cheap evolutions are reduced the same way, before QFARM scores and ranks them. With count scores, every copy of a rule would count again. `off`: cheap fronts are kept as they are, as in versions before this option. |
 
 ### Significance
 
@@ -362,6 +387,11 @@ QFARM keeps a node only if it passes a significance test:
 
 With `c`, the child's rules alone must beat the parent's rules. In the authors' study, `m` let noise
 attributes into the tree.
+
+Do not rely on the p-values under `cp`. With `cp`, the child's score comes from the parent's and the
+child's rules together, a model that contains the parent's. On the rows it was fitted on, this model
+almost never scores below the parent. DeLong treats both scores as fixed, so the p-values are too
+small and noise attributes pass easily. Use `c` when the p-values matter.
 
 ### Settings in the logs
 
@@ -428,8 +458,12 @@ java -jar qfarm.jar validate \
 | `--data` | required | The validation dataset. |
 | `--rules` | required | The `log.jsonl` of a `search` run. `tree.jsonl` does not work here. |
 | `--seed` | the seed of the original run | The seed of the random number generators. |
-| `--min-support`, `--max-support` | the values of the original run | The support limits. They are absolute row counts, so scale them when the validation dataset has a different size. |
-| `--spearman-threshold` | 0.2 | The largest allowed `dist` (see below). The value stored in the original `log.jsonl` is not used. |
+| `--rhs-from` | `search` | How the target range is set on the validation dataset: `search` or `recompute`. See [Target range and support limits](#target-range-and-support-limits). |
+| `--support-from` | `search` | How the support limits are set on the validation dataset: `search` or `scale`. See [Target range and support limits](#target-range-and-support-limits). |
+| `--min-support`, `--max-support` | from `--support-from` | Support limits as absolute row counts. When given, they are used as they are, with either `--support-from`. |
+| `--spearman-threshold` | 0.2 | The largest allowed `dist` (see below). A node at or above it gets the status `DIST_FAIL`, and its children `PARENT_FAIL`. No node is removed from the results. The value stored in the original `log.jsonl` is not used. |
+| `--skip-failed-children` | off | Do not re-run the evolution for a node whose parent or an earlier ancestor failed. Such a node gets `PARENT_FAIL` anyway, so this saves time. Skipped nodes have no AUC, `dist` or plots and are not in the tree outputs. `validation_summary.txt` lists them at the end, and the `tree.jsonl` summary counts them (`skipped_parent_fail`). |
+| `--out` | `results` | The folder in which QFARM creates the run folder: `<out>/validation_<name>_<timestamp>/`. |
 | `--svg-max-nodes` | 2000 | As for `search`. |
 
 `validate` restores all other settings of the original run from the metadata line of `log.jsonl`.
@@ -437,18 +471,41 @@ It ignores settings that the log does not contain or that no longer exist, and u
 defaults instead. So it re-runs logs of earlier versions with the current method.
 
 The validation dataset must contain the RHS column and every column that a rule uses. Otherwise
-`validate` aborts with `Unknown attribute <name>`.
+`validate` aborts with `Unknown attribute <name>`. If QFARM drops such a column, for example for an
+`NA` cell, `validate` stops and names the column and the reason.
+
+A search that found no rules gives the message "nothing to validate" and exit status 0.
+
+### Target range and support limits
+
+By default, `validate` applies the search's target range and support limits as absolute values.
+
+| Option | Value | Effect |
+|---|---|---|
+| `--rhs-from` | `search` | The search's absolute bounds are applied as they are. With `--rhs-range-percentile 80,100`, that is the value range of the top 20% of the search data, which can be a different share of the new data. With `--rhs-range 30,MAX`, `MAX` is the largest target value of the search data, so larger targets in the new data count as negatives. |
+| `--rhs-from` | `recompute` | The search's own request is applied again to the new data. `--rhs-range-percentile 80,100` takes the top 20% of the new data. `MIN` and `MAX` stand for the extremes of the new data. Plain numbers stay as they are. |
+| `--support-from` | `search` | The search's `--min-support` and `--max-support` row counts are applied as they are. |
+| `--support-from` | `scale` | The search's counts are multiplied by the ratio of validation rows to search rows, and rounded. For example, `--min-support 30` on 600 search rows becomes 15 on 300 validation rows. A maximum of at least the search's row count means "no limit" and stays. |
+
+Use `--rhs-from search` to test the same target values. Use `recompute` to test the same target
+definition, for example "the top 20%", on data with a different target distribution. `recompute`
+and `scale` need a `log.jsonl` that records how the range was given and the search's row count. With
+the log of an older version, they stop with a message.
 
 ### What validation tests
 
 Validation does not re-score the original intervals. For every node, it re-runs the evolution for
-the same attribute set on the new dataset. It uses the original run's absolute RHS range, not a
-re-computed percentile. It then repeats the significance test of the node (see
+the same attribute set on the new dataset, with the target range from `--rhs-from`. It then repeats the significance test of the node (see
 [Significance](#significance)). Finally it measures how far the new intervals lie from the original
 ones; this distance is `dist`.
 
 A node is `OK` when its attribute combination is significant again and its ranges sit in roughly
 the same place. The other statuses are `MISSING`, `DIST_FAIL`, `ROC_FAIL` and `PARENT_FAIL`.
+
+At depth 1, the p-value is adjusted with Bonferroni for the number of depth-1 nodes validated. These
+are the tests that actually run on the new data. `search` divides by the number of depth-1
+candidates that it evolved, so the two adjusted p-values can differ for the same AUC. Below depth 1,
+the one-sided DeLong p-value against the parent is not adjusted.
 
 ### Example
 
@@ -465,12 +522,16 @@ java -jar qfarm.jar validate \
 
 ## analyze
 
-`analyze` post-processes a finished `search` run. It reads the run's `tree.jsonl` and the dataset
-that the run used. `analyze` computes five things:
+`analyze` post-processes a finished `search` or `validate` run. It reads the run's `tree.jsonl` and
+the dataset that the run used. A tree without nodes gives the message "nothing to analyze". `analyze`
+computes five things:
 
 1. **Scores.** For every node, the score of each row is the number of the node's own rules that
    cover it. The intervals are closed, with exact bounds. `analyze` recounts the TP and FP of every
-   rule and checks them against `tree.jsonl`.
+   rule and checks them against `tree.jsonl`. The node AUC in `node_check.csv` (`auc_node_rules`)
+   uses the node's own score, so it matches the stored `auc`. With `--roc-score fitted` and
+   `--roc-comp c`, that is the sum of the rules' `weight`s, otherwise the count. `auc_score` says
+   which one, and `auc_count` is always the count AUC.
 2. **Pairwise agreement** between all pairs of nodes, per class. The positive class is inside the
    RHS range, the negative class outside. Agreement is measured at two operating points:
    `score >= --flag-score-min`, and the top `--flag-top-frac` of rows. The metrics are Jaccard,
@@ -495,7 +556,9 @@ The dataset must be the one that the run used. `analyze` checks this by the clas
 different file hash gives only a warning. Results go to `results/<run_name>/analysis/`, unless you
 give `--out DIR`.
 
-Earlier versions named the four `--row-*` options `--donor-*`. The old names still work.
+Earlier versions named `--row-class`, `--row-transform`, `--row-linkage` and `--row-bootstraps`
+`--donor-class`, `--donor-transform`, `--donor-linkage` and `--donor-bootstraps`. The old names
+still work.
 
 | Option | Default | Meaning |
 |---|---|---|
@@ -511,12 +574,17 @@ Earlier versions named the four `--row-*` options `--donor-*`. The old names sti
 | `--row-transform` | `log1p_z` | `log1p_z`, `z` or `rank_z`, applied per node before row clustering. |
 | `--row-linkage` | `ward` | The linkage of row clustering: `ward` or `average`. |
 | `--row-bootstraps` | `50` | Bootstraps for the stability of the row clusters. |
+| `--row-float` | off | Store the row distances as 4-byte floats instead of 8-byte doubles. This halves the memory. The distances keep about 7 significant digits, so in rare near-ties the clusters can differ slightly. |
+| `--row-max` | `0` (all) | If a class has more rows than this, cluster a random sample of this many, seeded by `--seed`. The row cluster files then list only the sampled rows. |
 | `--min-cluster-size`, `--min-cluster-frac` | `20`, `0.02` | Row clusters smaller than `max(size, frac * n)` become outliers (cluster 0). |
 | `--k-min`, `--k-max`, `--k` | `2`, `8`, none | The range of cluster counts to try, or a fixed k. |
 | `--seed` | `0` | The seed for the bootstraps. |
 
-Row clustering keeps a full row-by-row distance matrix in memory, of `8 bytes * n^2 * 2`.
-Clustering tens of thousands of rows therefore needs several GB of heap.
+Row clustering keeps half a row-by-row distance matrix in memory, plus one working copy while it
+clusters. That is about `8 bytes * n^2` in total, or `4 bytes * n^2` with `--row-float`. For 20,000
+rows it is about 3.2 GB. If the Java heap is too small, `analyze` skips row clustering of that class
+with a message and runs the rest. Use `--row-max`, `--row-float` or a larger heap
+(`java -Xmx8g -jar ...`).
 
 ```
 analysis/
@@ -543,7 +611,7 @@ results/<run_name>_<timestamp>/
 ├── validation_summary.txt          (validate only)
 ├── final_rules_summary.txt
 ├── final_rules_table.csv
-├── tree.jsonl                      (search only)
+├── tree.jsonl
 ├── representative_rules_table.tsv
 ├── log.jsonl
 ├── full_tree.dot                   (trees up to --svg-max-nodes nodes)
@@ -555,8 +623,8 @@ results/<run_name>_<timestamp>/
 |---|---|
 | `validation_summary.txt` | The main validation report: the ROC p-value, `dist` and status of each node, the coverage bars, and a comparison with the original run for `DIST_FAIL` nodes. |
 | `final_rules_summary.txt` | The tree of nodes, each an attribute combination, with its p-value (see [Significance](#significance)), its AUC and a coverage bar per attribute. |
-| `final_rules_table.csv` | The nodes and their metrics as a table. The `plots` column holds the coverage bars. |
-| `representative_rules_table.tsv` | A selection of representative rules from the fronts, with an `epoch` column. |
+| `final_rules_table.csv` | The nodes and their metrics as a table. The `plots` column holds the coverage bars. For `validate`, two columns follow `auc`: `status`, the node's verdict as in `validation_summary.txt`, and `dist`. Both are empty on the `START` row. |
+| `representative_rules_table.tsv` | A selection of representative rules from the fronts of the leaf nodes only, with an `epoch` column. A node with children is not in this file, even when it is significant or validated `OK`. Every node is in `final_rules_table.csv` and `tree.jsonl`. `pValue` to `covariance` are the node's DeLong test against its parent. The last columns, `nodeAuc`, `randomAucP` and `randomAucPAdjusted`, are filled only for depth-1 nodes. A missing value is an empty cell. |
 | `log.jsonl` | A JSON Lines log of each step. The first line holds the settings of the run. `validate` reads this file. |
 | `tree.jsonl` | A machine-readable export of the rule tree and all rules. See [tree.jsonl](#treejsonl). |
 | `full_tree.dot`, `full_tree.svg` | The rule tree as a Graphviz graph and as a picture. See [Tree picture](#tree-picture). |
@@ -585,21 +653,27 @@ QFARM draws the picture last, after all other result files. If Graphviz is missi
 still writes `full_tree.dot` and skips `full_tree.svg` with a warning. Draw it later with
 `dot -Tsvg full_tree.dot -o full_tree.svg`. The epoch colours are then missing.
 
+The root is blue and a node that is not significant is red. Significant nodes go from light to
+orange by their AUC. The tooltip of a node shows its AUC and p-value.
+
 ### tree.jsonl
 
 `tree.jsonl` holds the retained rule tree and the rules on every node's Pareto front, at full
-precision. Only `search` writes it. It is JSON Lines, one record per line, like `log.jsonl`.
+precision. `search` and `validate` write it. It is JSON Lines, one record per line, like `log.jsonl`.
 Doubles are written with Kotlin `Double.toString`, so they round-trip exactly. Non-finite values are
-strings, for example `"NaN"`. The schema version is 10.
+strings, for example `"NaN"`. The schema version is 11. Schema 11 dropped `delta_area` and
+`total_area`, added `test_auc`, and reports the `--roc-score` AUC as `auc` at depth 1 too.
 
 **Metadata record** (`"type": "metadata"`, the first line):
 
 | Field | Content |
 |---|---|
-| `schema_version`, `qfarm_commit`, `startedAt` | The version of the file and of QFARM, and the start time. |
+| `schema_version`, `startedAt` | The version of the file and the start time. |
+| `qfarm_version`, `qfarm_commit`, `qfarm_dirty` | The version and build number of the jar, the git commit it was built from, and whether it was built with uncommitted changes. QFARM reads them from the running jar. They are `null` when the jar was built without git, or when QFARM runs from class folders. |
+| `validation_of` | The name of the validated run. Only `validate` writes it. |
 | `parameters` | All hyperparameters. |
 | `stop_criterion`, `multimodality`, `final_front`, `dedupe` | The settings of the stop criterion, the online epochs, the row scores and the duplicate rules. |
-| `rhs` | `attribute`, `lo`, `hi`. |
+| `rhs` | `attribute`, `lo`, `hi`, and `given`: the `--rhs-range` or `--rhs-range-percentile` request behind them, when that request was applied to this dataset. |
 | `dataset` | `path`, `sha256`, `n_rows`, `columns` in input order, `n_pos`, `n_neg`. |
 | `conventions` | A description of every field, written into the file itself. |
 
@@ -607,17 +681,19 @@ strings, for example `"NaN"`. The schema version is 10.
 
 | Field | Content |
 |---|---|
-| `key` | The stem of `front_plots/<key>_pf.html`, for example `X3_AND_X1`. |
+| `key` | The stem of `front_plots/<key>_pf.html`, for example `X3_AND_X1`: the sanitized attribute names joined by `_AND_`. Some keys get a readable prefix plus `_` and a 12-character hash of the exact names, for example `a_b_AND_q1_5ad3bfbf2750`. This happens when the key is longer than 200 characters, or when a name sanitizes to nothing or to the name of another column, ignoring case (`a b` and `a_b`). Match nodes by `key` and `parent_key`, or by `attributes`. Do not rebuild keys from names. |
 | `nID` | The id in `final_rules_table.csv`. |
 | `parent_key` | The parent's key. `null` at depth 1. |
 | `depth`, `attributes`, `children` | The attributes are in the order they were added. |
 | `test` | `random_auc_baseline` at depth 1, `delong` otherwise. |
-| `auc`, `parent_auc` | The AUC of the node and of its parent. |
+| `auc`, `parent_auc` | The AUC of the node's `--roc-score` score, at every depth, and of its parent. |
 | `delong` | `z`, `p_one_sided`, `p_two_sided`, `var_parent`, `var_child`, `covariance`. |
+| `test_auc` | Depth 1: the AUC that the random-baseline test used (see `--level1-score`). |
 | `random_auc_p`, `random_auc_p_adjusted` | The p-values of the level-1 test. |
-| `delta_area`, `total_area`, `n_rules`, `createdAt` | |
-| `evolution` | The node's full evolution: `phase`, `population_size`, `max_generations`, `generations`, `seconds`, `evolve_seconds`, `stop_generation`, `dedupe_final_removed`. |
+| `n_rules`, `createdAt` | |
+| `evolution` | The node's full evolution: `phase`, `population_size`, `max_generations` (cap per epoch), `generations` (total over the epochs), `epochs_run`, `seconds`, `evolve_seconds`, `stop_generation` (epoch 1), `dedupe_final_removed`. |
 | `final_front` | The score, the intercept and the fit status: `fit_converged`, `fit_kkt`, `fit_fallback`. `null` with `--roc-score count`. |
+| `validation` | Only `validate` writes it: `status`, `distance` and `distance_threshold`. The status is the verdict as in `final_rules_table.csv`. |
 | `rules` | The node's final Pareto front (see below). |
 
 **Rule** (an item of `rules`):

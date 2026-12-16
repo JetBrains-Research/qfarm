@@ -96,7 +96,7 @@ class SearchCommand : CliktCommand(name = "search") {
         standard deviation of d over the last --stop-window generations is
         at most max(--stop-std-limit, --stop-std-per-pop / population),
         or at most --stop-std-fixed for every population; --evo-*-gen stays
-        the cap.
+        the cap of every run (each online epoch is a run of its own).
     """.trimIndent()
 
     // =====================================================================
@@ -200,7 +200,7 @@ class SearchCommand : CliktCommand(name = "search") {
         metavar = "VALUE",
         help = """
             Maximum normalized percentile-width allowed for continuous attribute
-            intervals. Default: ${hp.maxWidth}.
+            intervals, greater than 0.0001 and at most 1. Default: ${hp.maxWidth}.
         """.trimIndent()
     ).double()
 
@@ -255,8 +255,8 @@ class SearchCommand : CliktCommand(name = "search") {
         "--evo-cheap-gen",
         metavar = "COUNT",
         help = """
-            Number of generations in the initial cheap evolution phase.
-            Default: ${hp.maxGenCheap}.
+            Maximum generations of a cheap evolution run, per online epoch
+            (at most --max-epochs-cheap x COUNT in total). Default: ${hp.maxGenCheap}.
         """.trimIndent()
     ).int()
 
@@ -273,8 +273,8 @@ class SearchCommand : CliktCommand(name = "search") {
         "--evo-full-gen",
         metavar = "COUNT",
         help = """
-            Number of generations in the full evolution phase.
-            Default: ${hp.maxGenFull}.
+            Maximum generations of a full evolution run, per online epoch
+            (at most --max-epochs x COUNT in total). Default: ${hp.maxGenFull}.
         """.trimIndent()
     ).int()
 
@@ -384,6 +384,16 @@ class SearchCommand : CliktCommand(name = "search") {
         """.trimIndent()
     ).choice("off", "rows")
 
+    private val dedupeCheapOpt by option(
+        "--dedupe-cheap",
+        metavar = "on|off",
+        help = """
+            Also remove duplicate rules (--dedupe) from the final fronts of
+            cheap evolutions, before they are scored and ranked. on (default);
+            off: cheap fronts are kept as they are (earlier versions).
+        """.trimIndent()
+    ).choice("on", "off")
+
     private val rocScoreOpt by option(
         "--roc-score",
         metavar = "SCORE",
@@ -436,6 +446,8 @@ class SearchCommand : CliktCommand(name = "search") {
         help = """
             ROC comparison mode: c = child only, cp = child plus parent,
             m = merged Pareto front. Default: ${rocModeCode(hp.rocComparison)}.
+            cp: the child's score includes the parent's rules, so DeLong
+            p-values are too small (noise attributes pass easily); see README.
         """.trimIndent()
     )
 
@@ -447,6 +459,16 @@ class SearchCommand : CliktCommand(name = "search") {
             AUC baseline. Default: ${hp.randomAucBaselineColumns}.
         """.trimIndent()
     ).int()
+
+    private val outOpt by option(
+        "--out",
+        metavar = "DIR",
+        help = """
+            Folder in which the run folder is created: <dir>/<--name>_<timestamp>/.
+            Created if it does not exist. Default: results (in the current
+            folder).
+        """.trimIndent()
+    )
 
     private val svgMaxNodesOpt by option(
         "--svg-max-nodes",
@@ -478,6 +500,13 @@ class SearchCommand : CliktCommand(name = "search") {
             )
         }
 
+        // rule genes draw a width in [1e-4, --max-width) on the 0..1 percentile scale
+        maxWidthOpt?.let { w ->
+            if (!(w > 1e-4 && w <= 1.0)) {
+                throw UsageError("--max-width must be greater than 0.0001 and at most 1 (got $w).")
+            }
+        }
+
         if (stopStdFixedOpt != null && (stopStdLimitOpt != null || stopStdPerPopOpt != null)) {
             throw UsageError(
                 "--stop-std-fixed cannot be combined with --stop-std-limit " +
@@ -489,14 +518,23 @@ class SearchCommand : CliktCommand(name = "search") {
         val rhsRange: Pair<Double?, Double?>?
         val rhsPercentiles: Pair<Double, Double>?
 
+        // a bad value is a usage error (the parsers' messages say what is wrong), not a stack trace
+        fun <T> usage(option: String, parse: () -> T): T = try {
+            parse()
+        } catch (e: IllegalArgumentException) {
+            throw UsageError(e.message ?: "Invalid value.", option)
+        } catch (e: IllegalStateException) {
+            throw UsageError(e.message ?: "Invalid value.", option)
+        }
+
         if (hasRange) {
             rhsRange =
-                parseAbsoluteRange(rhsRangeArg!!)
+                usage("--rhs-range") { parseAbsoluteRange(rhsRangeArg!!) }
 
             rhsPercentiles = null
         } else {
             val (pLo, pHi) =
-                parsePercentileRange(rhsPctArg!!)
+                usage("--rhs-range-percentile") { parsePercentileRange(rhsPctArg!!) }
 
             rhsPercentiles =
                 (pLo / 100.0) to
@@ -569,13 +607,21 @@ class SearchCommand : CliktCommand(name = "search") {
             maxEpochs = maxEpochsOpt ?: multimodalityParams.maxEpochs
         )
 
-        outputParams = outputParams.copy(svgMaxNodes = svgMaxNodesOpt ?: outputParams.svgMaxNodes)
+        outputParams = outputParams.copy(
+            svgMaxNodes = svgMaxNodesOpt ?: outputParams.svgMaxNodes,
+            outDir = outOpt ?: outputParams.outDir
+        )
 
         dedupeParams = dedupeParams.copy(
             key = when (dedupeOpt) {
                 "rows" -> org.jetbrains.bio.qfarm.params.DedupeKey.ROWS
                 "off" -> org.jetbrains.bio.qfarm.params.DedupeKey.OFF
                 else -> dedupeParams.key
+            },
+            cheap = when (dedupeCheapOpt) {
+                "on" -> true
+                "off" -> false
+                else -> dedupeParams.cheap
             }
         )
 
@@ -600,6 +646,11 @@ class SearchCommand : CliktCommand(name = "search") {
         )
 
         initializeRandomGenerator()
+
+        // stored in log.jsonl (validate --rhs-from recompute) and used for the RHS summary line (#39, #48, #89)
+        org.jetbrains.bio.qfarm.params.rhsSpec =
+            if (hasRange) org.jetbrains.bio.qfarm.params.RhsSpec(org.jetbrains.bio.qfarm.params.RhsSpec.RANGE_OPTION, rhsRangeArg!!.trim())
+            else org.jetbrains.bio.qfarm.params.RhsSpec(org.jetbrains.bio.qfarm.params.RhsSpec.PERCENTILE_OPTION, rhsPctArg!!.trim())
 
         initEnvironment(
             dataPath = dataPath,

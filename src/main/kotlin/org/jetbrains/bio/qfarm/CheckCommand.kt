@@ -165,9 +165,12 @@ class CheckCommand : CliktCommand(name = "check") {
                 val index = dataset.header.indexOf(rhsName)
 
                 if (index < 0) {
+                    val why = dataset.ignoredColumns[rhsName]
                     printCheckResult(
                         errors = listOf(
-                            "Right-hand-side column '$rhsName' was not found among the numeric columns."
+                            if (why != null) "Right-hand-side column '$rhsName' was not loaded: $why " +
+                                    "(a column with any non-numeric cell, e.g. NA, is dropped)."
+                            else "Right-hand-side column '$rhsName' was not found among the numeric columns."
                         ),
                         warnings = emptyList()
                     )
@@ -183,6 +186,18 @@ class CheckCommand : CliktCommand(name = "check") {
             } else {
                 null
             }
+
+        // -------------------------------------------------------------
+        // Columns that were not loaded (dropped on any non-numeric cell, e.g. NA or text)
+        // -------------------------------------------------------------
+
+        val dropped = dataset.ignoredColumns.filterValues { it != "explicitly excluded" }
+        if (dropped.isNotEmpty()) {
+            issues += CheckIssue.Warning(
+                "${dropped.size} column(s) are not used (a column with any non-numeric cell, e.g. NA, is dropped): " +
+                        org.jetbrains.bio.qfarm.util.describeIgnoredColumns(dropped).joinToString("; ")
+            )
+        }
 
         // -------------------------------------------------------------
         // Non-finite value checks
@@ -260,10 +275,19 @@ class CheckCommand : CliktCommand(name = "check") {
                         missing.toDouble() / totalRows * 100.0
                     }
 
-                issues += CheckIssue.Warning(
-                    "$name contains $missing missing value(s) " +
-                            "(${formatCheckNumber(percentage)}%)."
-                )
+                // search / validate stop on missing values in a predictor column (the fitness index needs them)
+                if (rhsIndex != null && columnIndex != rhsIndex) {
+                    issues += CheckIssue.Error(
+                        "$name contains $missing missing value(s) " +
+                                "(${formatCheckNumber(percentage)}%): search stops on missing predictor values; " +
+                                "drop those rows or use --excl-cols $name."
+                    )
+                } else {
+                    issues += CheckIssue.Warning(
+                        "$name contains $missing missing value(s) " +
+                                "(${formatCheckNumber(percentage)}%)."
+                    )
+                }
             }
 
             val min =
@@ -276,6 +300,17 @@ class CheckCommand : CliktCommand(name = "check") {
                 issues += CheckIssue.Warning(
                     "$name is constant: all usable values are ${formatCheckNumber(min)}."
                 )
+            }
+
+            // an identifier used as a predictor can give false rules (#42); the target itself is not checked
+            if (columnIndex != rhsIndex) {
+                idLikeReasons(name, dataset.data.map { it[columnIndex] }, sortedColumns[columnIndex])?.let { why ->
+                    val arg = if (name.any { it.isWhitespace() }) "\"$name\"" else name
+                    issues += CheckIssue.Warning(
+                        "$name looks like an identifier ($why). An ID can give false rules; " +
+                                "if it is one, exclude it with --excl-cols $arg."
+                    )
+                }
             }
         }
 
@@ -309,15 +344,28 @@ class CheckCommand : CliktCommand(name = "check") {
                         formatCheckNumber(maxRhs)
             )
 
+            // a bad --rhs-range / --rhs-range-percentile value is a check error (exit 1), not a stack trace
+            fun rangeError(e: RuntimeException): Pair<Double, Double>? {
+                val option = if (rhsRangeArg != null) "--rhs-range" else "--rhs-range-percentile"
+                issues += CheckIssue.Error("Invalid $option: ${e.message ?: "invalid value"}")
+                return null
+            }
+
             val resolvedRange =
-                resolveCheckRhsRange(
-                    rhsRangeArg = rhsRangeArg,
-                    rhsPctArg = rhsPctArg,
-                    rhsIndex = rhsIndex,
-                    min = minRhs,
-                    max = maxRhs,
-                    percentileProvider = percentileProvider
-                )
+                try {
+                    resolveCheckRhsRange(
+                        rhsRangeArg = rhsRangeArg,
+                        rhsPctArg = rhsPctArg,
+                        rhsIndex = rhsIndex,
+                        min = minRhs,
+                        max = maxRhs,
+                        percentileProvider = percentileProvider
+                    )
+                } catch (e: IllegalArgumentException) {
+                    rangeError(e)
+                } catch (e: IllegalStateException) {
+                    rangeError(e)
+                }
 
             if (resolvedRange != null) {
 
@@ -349,14 +397,28 @@ class CheckCommand : CliktCommand(name = "check") {
                         "Positive labels: $positives / ${labels.size}"
                     )
 
+                    // search and validate stop on these (AUC needs both classes)
                     if (positives == 0) {
-                        issues += CheckIssue.Warning(
-                            "The selected RHS range contains no positive rows."
+                        issues += CheckIssue.Error(
+                            "The selected RHS range contains no positive rows (AUC is undefined)."
                         )
                     } else if (positives == labels.size) {
-                        issues += CheckIssue.Warning(
-                            "The selected RHS range contains every row."
+                        issues += CheckIssue.Error(
+                            "The selected RHS range contains every row (no negatives, AUC is undefined)."
                         )
+                    } else {
+                        // few rows in one class: the tests have little power (#49). The count matters, not the share:
+                        // 5% positives of 23,000 rows is plenty, 20% of 50 rows is not.
+                        val negatives = labels.size - positives
+                        val (small, cls) = if (positives <= negatives) positives to "positive" else negatives to "negative"
+                        if (small < FEW_CLASS_ROWS) {
+                            issues += CheckIssue.Warning(
+                                "Only $small $cls row(s) (${formatCheckNumber(100.0 * small / labels.size)}% of " +
+                                        "${labels.size}). With fewer than $FEW_CLASS_ROWS rows in a class the tests have " +
+                                        "little power: real attributes can be missed, so a small or empty tree does not " +
+                                        "mean there is no signal. Use more rows, or an RHS range that puts more rows in that class."
+                            )
+                        }
                     }
                 }
             } else {
@@ -413,3 +475,36 @@ class CheckCommand : CliktCommand(name = "check") {
         }
     }
 }
+
+
+/**
+ * Why a column looks like a row identifier (#42), or null. A column counts as one when its name looks like an ID
+ * (id, *_id, *ID), or when its values are whole numbers, all different, in at least 20 rows (a continuous measurement
+ * is also all different, hence the whole-number condition). Increasing or decreasing in row order is reported as
+ * extra evidence. [values] are in row order, [sorted] the same values sorted.
+ */
+internal fun idLikeReasons(name: String, values: List<Double>, sorted: DoubleArray): String? {
+    val present = values.filter { !it.isNaN() }
+    // id, sample_id, Sample_ID, patientID; not "valid" or "Idade" (the capital ID suffix is case-sensitive)
+    val nameLike = name.equals("id", ignoreCase = true) || name.endsWith("_id", ignoreCase = true) || name.endsWith("ID")
+    val whole = present.isNotEmpty() && present.all { it.isFinite() && it == Math.rint(it) }
+    val unique = sorted.size == present.size && (1 until sorted.size).all { sorted[it] != sorted[it - 1] }
+    val valueLike = whole && unique && present.size >= 20
+    if (!nameLike && !valueLike) return null
+    val why = mutableListOf<String>()
+    if (nameLike) why += "its name"
+    if (valueLike) why += "whole numbers, a different one in every row"
+    if (present.size >= 2) {
+        val up = (1 until present.size).all { present[it] > present[it - 1] }
+        val down = (1 until present.size).all { present[it] < present[it - 1] }
+        if (up) why += "increasing in row order" else if (down) why += "decreasing in row order"
+    }
+    return why.joinToString(", ")
+}
+
+/**
+ * check warns when the smaller class has fewer rows than this (#49). With 20 positives a single attribute needs an AUC
+ * of about 0.68 to be found at alpha 0.05 with 80% power (Hanley & McNeil), and more after QFARM fits its intervals
+ * and corrects for the number of attributes.
+ */
+internal const val FEW_CLASS_ROWS = 20

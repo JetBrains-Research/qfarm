@@ -13,7 +13,7 @@ import kotlin.test.assertEquals
 class JSONLoaderTest {
 
     private fun row(rule: List<String>, createdAt: String) = RuleTreeRow(
-        rule = rule, addition = rule.last(), depth = rule.size, deltaArea = 0.0, totalArea = 0.0,
+        rule = rule, addition = rule.last(), depth = rule.size,
         deLong = null, label = null, frontUrl = null, createdAt = createdAt
     )
 

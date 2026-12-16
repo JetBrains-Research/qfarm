@@ -25,7 +25,7 @@ import java.io.File
 import java.security.MessageDigest
 import java.time.Instant
 
-const val TREE_JSON_SCHEMA_VERSION = 10
+const val TREE_JSON_SCHEMA_VERSION = 11
 
 /** Node key: same stem as the front_plots/<key>_pf.html files. */
 private fun nodeKey(path: List<Int>): String = attrsToFileName(path)
@@ -47,7 +47,11 @@ fun writeTreeJsonl(
     startedAt: Instant,
     runtimeSeconds: Double,
     /** Row ids of the nodes, as in final_rules_table.csv (second value of [buildExportRows]). */
-    idToNode: Map<Int, RuleTreeNode>
+    idToNode: Map<Int, RuleTreeNode>,
+    /** validate only: name of the validated run (metadata "validation_of"); nodes then carry a "validation" object. */
+    validationOf: String? = null,
+    /** validate --skip-failed-children: attributes of the rules not re-evolved (summary "skipped_parent_fail"). */
+    skippedParentFail: List<List<String>>? = null
 ) {
     val labels = datasetWithHeader.labels
     val nPos = labels.count { it == 1 }
@@ -57,8 +61,12 @@ fun writeTreeJsonl(
     val metadata = buildJsonObject {
         put("type", "metadata")
         put("schema_version", TREE_JSON_SCHEMA_VERSION)
-        put("qfarm_commit", gitCommit())
+        // from the running jar's manifest (stamped at build time), not from the folder the run starts in
+        put("qfarm_version", org.jetbrains.bio.qfarm.util.BuildInfo.version)
+        put("qfarm_commit", org.jetbrains.bio.qfarm.util.BuildInfo.commit)
+        put("qfarm_dirty", org.jetbrains.bio.qfarm.util.BuildInfo.dirty?.let { JsonPrimitive(it) } ?: JsonNull)
         put("startedAt", startedAt.toString())
+        if (validationOf != null) put("validation_of", validationOf)
         put("parameters", Json { encodeDefaults = true }.encodeToJsonElement(hp))
         put("stop_criterion", Json { encodeDefaults = true }.encodeToJsonElement(stopParams))
         put("multimodality", Json { encodeDefaults = true }.encodeToJsonElement(org.jetbrains.bio.qfarm.params.multimodalityParams))
@@ -68,6 +76,8 @@ fun writeTreeJsonl(
             put("attribute", columnNames[rightAttrIndex])
             put("lo", num(rightGene.lowerBound))
             put("hi", num(rightGene.upperBound))
+            // the request behind lo / hi when it was applied to this data (search; validate --rhs-from recompute)
+            org.jetbrains.bio.qfarm.params.rhsSpec?.let { put("given", "${it.option} ${it.value}") }
         })
         put("dataset", buildJsonObject {
             put("path", dataPath)
@@ -80,6 +90,9 @@ fun writeTreeJsonl(
         put("conventions", buildJsonObject {
             put("interval", "closed: lo <= x <= hi (rule conditions and rhs label)")
             put("score_tolerance", num(1e-6))
+            if (validationOf != null) put("validation", "validate only: node.validation.status = OK, MISSING:<attributes>, " +
+                    "ROC_FAIL, DIST_FAIL (distance >= distance_threshold) or PARENT_FAIL (a failed ancestor); distance = " +
+                    "smoothed-Spearman distance to the validated run's rule; metadata.validation_of = the validated run")
             put("nan", "rows with NaN RHS are dropped at load; NaN in an LHS attribute used by a rule aborts the run")
             put("roc_scores", "per-row score over the rule set given by parameters.rocComparison: metadata.final_front.score " +
                     "COUNT = number of covering rules; GAIN = confidence of the covering rule with the smallest support (base " +
@@ -97,12 +110,17 @@ fun writeTreeJsonl(
                         "intercept of the fit. node.rules[].weight: non-negative logistic weight of the rule (score FITTED). " +
                         "fit_converged / fit_kkt: whether the weight fit reached the optimum (largest projected-gradient " +
                         "component); fit_fallback: the fitted score ranked the training rows worse than the count score of the " +
-                        "same rules by more than fitFallbackGap, so all weights were set to 1 (the count score)."
+                        "same rules by more than fitFallbackGap, so all weights were set to 1 (the count score). fit_rules: rules " +
+                        "of the fit; with parameters.rocComparison MERGE / CHILD_PLUS_PARENT the fit (and intercept, status) is " +
+                        "the one on the parent + child (merged) rules that scores the rows, node.rules[].weight is each node " +
+                        "rule's weight in it (null when the merge dropped the rule) and the parent rules' weights are not listed."
             )
             put(
                 "evolution",
-                "node.evolution: the FULL evolution that produced the node's front. generations < max_generations " +
-                        "only when the stop criterion ended it; stop_generation is the generation of epoch 1 on which the " +
+                "node.evolution: the FULL evolution that produced the node's front. max_generations is the cap of " +
+                        "every epoch (each online epoch is a run with its own cap and stop criterion); generations is the " +
+                        "total over the epochs_run epochs, so it can exceed max_generations (at most epochs_run x " +
+                        "max_generations); stop_generation is the generation of epoch 1 on which the " +
                         "criterion fired (null if never). seconds: wall-clock time of the evolution (evolutions run in " +
                         "parallel); evolve_seconds: Jenetics engine time only. " +
                         "summary.evolutions: the same summed per phase over all evolutions of the run, retained or not."
@@ -163,6 +181,8 @@ fun writeTreeJsonl(
             put("epochs_cheap", buildJsonObject {
                 for ((k, v) in org.jetbrains.bio.qfarm.evolution.coverage.CheapEpochTotals.snapshot()) put(k, v)
             })
+            if (skippedParentFail != null)
+                put("skipped_parent_fail", JsonArray(skippedParentFail.map { a -> JsonArray(a.map(::JsonPrimitive)) }))
             put("finishedAt", Instant.now().toString())
         })
     }
@@ -199,10 +219,17 @@ private fun nodeJson(
             put("covariance", num(d.covariance))
         }
     } ?: JsonNull)
+    put("test_auc", num(meta["testAuc"] as? Double))
     put("random_auc_p", num(meta["randomAucP"] as? Double))
     put("random_auc_p_adjusted", num(meta["randomAucAdjustedP"] as? Double))
-    put("delta_area", num(meta["deltaArea"] as? Double))
-    put("total_area", num(meta["totalArea"] as? Double))
+    if (meta.containsKey("failure")) {                       // validate: the node's verdict
+        val v = org.jetbrains.bio.qfarm.output.validate.verdictOf(node)
+        put("validation", buildJsonObject {
+            put("status", v.status)
+            put("distance", num(v.distance))
+            put("distance_threshold", num(meta["distributionThreshold"] as? Double))
+        })
+    }
     val ruleEpochs = step.scoredFront.evolution?.ruleEpochs?.takeIf { it.size == front.size() }
 
     put("n_rules", front.size())
@@ -215,6 +242,7 @@ private fun nodeJson(
         put("fit_converged", s.fitConverged?.let { JsonPrimitive(it) } ?: JsonNull)
         put("fit_kkt", num(s.fitKkt))
         put("fit_fallback", s.fitFallback)
+        put("fit_rules", s.fitRules?.let { JsonPrimitive(it) } ?: JsonNull)
     } } ?: JsonNull)
 }
 
@@ -242,7 +270,7 @@ private fun rulesJson(
                 put("fn", m.fn)
                 put("objectives", JsonArray(fitness.map(::num)))
                 if (epochs != null) put("epoch", epochs[i])
-                if (weights != null) put("weight", num(weights[i]))
+                if (weights != null) put("weight", if (weights[i].isNaN()) JsonNull else num(weights[i]))
                 put("conditions", buildJsonArray {
                     for (g in lhs) if (g != null && !g.isDefault) add(buildJsonObject {
                         put("attribute", columnNames[g.attributeIndex])
@@ -263,6 +291,7 @@ private fun evolutionJson(e: EvolutionStats): JsonObject = buildJsonObject {
     put("population_size", e.populationSize)
     put("max_generations", e.maxGenerations)
     put("generations", e.generations)
+    put("epochs_run", e.epochs?.epochsRun ?: 1)
     put("seconds", num(e.seconds))
     put("evolve_seconds", num(e.evolveSeconds))
     put("stop_generation", e.stopGeneration)
@@ -282,7 +311,3 @@ fun sha256(file: File): String? = runCatching {
     md.digest().joinToString("") { "%02x".format(it) }
 }.getOrNull()
 
-private fun gitCommit(): String? = runCatching {
-    val p = ProcessBuilder("git", "rev-parse", "HEAD").redirectErrorStream(true).start()
-    p.inputStream.bufferedReader().readText().trim().takeIf { p.waitFor() == 0 }
-}.getOrNull()

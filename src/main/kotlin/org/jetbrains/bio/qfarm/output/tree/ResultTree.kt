@@ -10,7 +10,8 @@ fun toDOTFromTrie(
 
     val sb = StringBuilder()
 
-    val cumulativeImprovement = cumulativeImprovement(root)
+    val aucs = nodeAucs(root)
+    val aucScale = aucScaleOf(aucs)
 
     fun esc(s: String): String =
         s.replace("\\", "\\\\")
@@ -27,14 +28,14 @@ fun toDOTFromTrie(
         val tooltip = esc(
             buildTooltip(
                 node,
-                cumulativeImprovement,
                 header
             )
         )
 
         val fill = nodeFillColor(
             node,
-            cumulativeImprovement
+            aucs,
+            aucScale
         )
 
         val border =

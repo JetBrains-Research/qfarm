@@ -249,4 +249,21 @@ class DeLongEdgeCaseTest {
         }
     }
 
+    @Test
+    fun noVarianceGivesNoEvidenceNotNaN() {
+        logCase("same ranking / near-identical scores: p = 1 or finite, never NaN")
+        val rnd = java.util.Random(1)
+        repeat(500) { t ->
+            val n = 200 + rnd.nextInt(1500)
+            val y = IntArray(n) { if (rnd.nextDouble() < 0.2) 1 else 0 }.also { it[0] = 1; it[1] = 0 }
+            val s1 = DoubleArray(n) { kotlin.math.floor(rnd.nextDouble() * (1 + rnd.nextInt(30))) }
+            val s2 = if (t % 2 == 0) DoubleArray(n) { s1[it] * 3.7 + 1 } else s1.copyOf().also { it[rnd.nextInt(n)] += 1.0 }
+            val r = DeLong.compare(y, s1, s2)
+            assertTrue(!r.pOneSided.isNaN() && !r.pTwoSided.isNaN() && !r.zScore.isNaN(), "NaN in case $t")
+            if (t % 2 == 0) {
+                assertAlmostEquals(1.0, r.pOneSided, "pOneSided (same ranking)")
+                assertAlmostEquals(0.0, r.zScore, "z (same ranking)")
+            }
+        }
+    }
 }

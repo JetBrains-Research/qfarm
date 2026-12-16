@@ -11,10 +11,8 @@ import org.jetbrains.bio.qfarm.output.fronts.getDepth
 import org.jetbrains.bio.qfarm.output.fronts.pad
 import org.jetbrains.bio.qfarm.output.logs.RuleTreeRow
 import org.jetbrains.bio.qfarm.output.tree.RuleTreeNode
-import org.jetbrains.bio.qfarm.rightGene
 import org.jetbrains.bio.qfarm.params.hp
 import java.io.File
-import kotlin.math.roundToInt
 
 data class Column(val name: String, val width: Int)
 
@@ -32,12 +30,11 @@ fun writeTxtValidated(
     originalRows: List<RuleTreeRow>,
     datasetName: String,
     previousRunName: String,
-    file: File
+    file: File,
+    /** --skip-failed-children: rules not re-evolved because an ancestor failed (listed at the end). */
+    skipped: List<List<String>>? = null
 ) {
-    val rhs =
-        "${hp.rightAttribute} ∈ " +
-                "[${rightGene.pLeft.roundToInt()}%, ${rightGene.pRight.roundToInt()}%], " +
-                "i.e. [${formatNumber(rightGene.lowerBound)}, ${formatNumber(rightGene.upperBound)}]"
+    val rhs = org.jetbrains.bio.qfarm.params.rhsSummaryLine(hp.rightAttribute)
 
     val originalMap = originalRows.associateBy {
         it.rule.sorted().joinToString(",")
@@ -91,7 +88,9 @@ fun writeTxtValidated(
 
     val separatorWidth = plotsStartColumn + 60
 
-    file.bufferedWriter().use { w ->
+    // built in memory, written without the ANSI colour codes (the highlights) so scripts can read the file
+    val text = StringBuilder()
+    text.let { w ->
 
         // ---------------------------------------------------------------------
         // META
@@ -101,6 +100,12 @@ fun writeTxtValidated(
             "dataset: $datasetName    |    " +
                     "prev run: $previousRunName    |    " +
                     "RHS: $rhs"
+        )
+
+        val nLevel1 = originalRows.count { it.rule.size == 1 }
+        w.appendLine(
+            "ROC p: depth 1 = random-AUC p, Bonferroni over the $nLevel1 depth-1 rules validated " +
+                    "(search divides by the depth-1 candidates it evolved); depth 2+ = one-sided DeLong p vs the parent"
         )
 
         w.appendLine("-".repeat(separatorWidth))
@@ -322,4 +327,12 @@ fun writeTxtValidated(
             }
         }
     }
+    if (skipped != null) {
+        text.appendLine()
+        text.appendLine("Skipped (--skip-failed-children): ${skipped.size} rule(s) not re-evaluated because an ancestor failed (PARENT_FAIL)")
+        for (a in skipped) text.appendLine("  " + a.joinToString(" ∧ "))
+    }
+    // with colours, like final_rules_summary.txt (view with cat / less -R); scripts read the verdicts from
+    // final_rules_table.csv (status, dist) or tree.jsonl (node.validation) instead
+    file.writeText(text.toString())
 }

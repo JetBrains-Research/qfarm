@@ -6,6 +6,9 @@ import java.util.random.RandomGeneratorFactory
 fun main(args: Array<String>) {
     // Must run before anything touches io.jenetics.util.RandomRegistry.
     useAvailableJeneticsDefaultRandom()
+    // numbers in every output use a dot as decimal mark, whatever the machine's language setting
+    // (a German locale wrote rules as "y ∈ [18,2548, 27,3495]")
+    java.util.Locale.setDefault(java.util.Locale.ROOT)
 
     RootCommand()
         .subcommands(

@@ -28,14 +28,15 @@ fun runSearch() {
         .format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss"))
 
     OUTPUT = OutputManager(
-        baseDir = File("results"),
+        baseDir = File(org.jetbrains.bio.qfarm.params.outputParams.outDir),
         runName = "${hp.runName}_$timestamp"
     )
     OUTPUT.init()
 
 
     EvolutionTotals.reset()
-    org.jetbrains.bio.qfarm.evaluation.fronts.FrontMetrics.reset()
+    org.jetbrains.bio.qfarm.evaluation.fronts.FrontMetrics.reset(fromFitness = true)
+    org.jetbrains.bio.qfarm.evolution.coverage.CoveredRowsCache.reset()
     org.jetbrains.bio.qfarm.evolution.coverage.EpochTotals.reset()
     org.jetbrains.bio.qfarm.evolution.coverage.CheapEpochTotals.reset()
 
@@ -48,8 +49,10 @@ fun runSearch() {
     RULE_JSON_WRITER = RuleTreeJsonWriter(OUTPUT.logFile)
 
     RULE_JSON_WRITER.writeMetadata(
-        rhs = RHS(columnNames[rightAttrIndex], rightGene.lowerBound, rightGene.upperBound),
-        hp
+        rhs = RHS(columnNames[rightAttrIndex], rightGene.lowerBound, rightGene.upperBound,
+            given = org.jetbrains.bio.qfarm.params.rhsSpec),
+        hp,
+        nRows = datasetWithHeader.labels.size
     )
 
     val emptyPrefix: MutableList<Int> = mutableListOf()
