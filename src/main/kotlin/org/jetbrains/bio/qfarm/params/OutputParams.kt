@@ -9,6 +9,8 @@ package org.jetbrains.bio.qfarm.params
  */
 data class OutputParams(
     val svgMaxNodes: Int = 2000,
+    /** Folder in which search / validate create their run folder (--out, issue #47); relative to the working directory. */
+    val outDir: String = "results",
 )
 
 /** Active settings; set by the CLI (search and validate). */

@@ -37,7 +37,7 @@ fun runValidation(
 
     OUTPUT = OutputManager(
         baseDir =
-            File("results"),
+            File(org.jetbrains.bio.qfarm.params.outputParams.outDir),
         runName =
             "validation_${hp.runName}_$timestamp"
     )

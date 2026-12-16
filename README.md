@@ -392,6 +392,9 @@ Every run uses online epochs in full and cheap evolutions, scores rows by fitted
 `--name` (default: test_run)  
 Name of the run. Results go to `results/<name>_<yyyyMMdd_HHmmss>/`; a `/` in the name creates subfolders (e.g. `--name tuning/friedman` → `results/tuning/friedman_<timestamp>/`).
 
+`--out` (default: `results`)  
+Folder in which the run folder is created: `<out>/<name>_<yyyyMMdd_HHmmss>/`. Created if it does not exist; a relative path is relative to the current folder.
+
 `--seed` (default: 42)  
 Seed for the random number generators. The evolutions run on several threads, so two runs with the same seed can still give slightly different trees.
 
@@ -752,13 +755,16 @@ Override maximum support during validation/reconstruction.
 `--spearman-threshold` (default: 0.2)  
 Threshold for smoothed Spearman distance validation during reconstruction. A rule at or above it gets the status `DIST_FAIL` in `validation_summary.txt` (its children `PARENT_FAIL`); no rule is removed from the results. The value stored in the original run's `log.jsonl` is not used.
 
+`--out` (default: `results`)  
+Folder in which the validation run folder is created: `<out>/validation_<search run name>_<timestamp>/`.
+
 `--svg-max-nodes` (default: 2000)  
 As for `search`: no `full_tree.dot` / `full_tree.svg` for larger trees.
 
 `--skip-failed-children` (default: off)  
 Do not re-evolve rules whose parent or an earlier ancestor failed; they would get `PARENT_FAIL` anyway. Saves their evolution time (in a test, 35 of 46 rules on noise data: 5.6 s → 2.2 s). Skipped rules have no AUC, distance or plots and are not in the tree outputs; they are listed at the end of `validation_summary.txt` and in the `tree.jsonl` summary (`skipped_parent_fail`).
 
-All other hyperparameters and the stop, multimodality, row-score and duplicate settings of the original run are restored from the metadata line of `log.jsonl`. Settings that a log does not contain, or that no longer exist, are ignored and the current defaults are used, so logs of earlier versions are re-run with the current method. Results go to `results/validation_<original run name>_<timestamp>/`.
+All other hyperparameters and the stop, multimodality, row-score and duplicate settings of the original run are restored from the metadata line of `log.jsonl`. Settings that a log does not contain, or that no longer exist, are ignored and the current defaults are used, so logs of earlier versions are re-run with the current method. Results go to `results/validation_<original run name>_<timestamp>/` (or under `--out`).
 
 Validation does not re-score the original intervals. For every node it re-runs the evolution for the
 same attribute set on the new dataset, by default using the original run's absolute RHS range

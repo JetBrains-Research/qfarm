@@ -28,7 +28,7 @@ fun runSearch() {
         .format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss"))
 
     OUTPUT = OutputManager(
-        baseDir = File("results"),
+        baseDir = File(org.jetbrains.bio.qfarm.params.outputParams.outDir),
         runName = "${hp.runName}_$timestamp"
     )
     OUTPUT.init()

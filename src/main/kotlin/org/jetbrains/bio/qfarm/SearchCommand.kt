@@ -460,6 +460,16 @@ class SearchCommand : CliktCommand(name = "search") {
         """.trimIndent()
     ).int()
 
+    private val outOpt by option(
+        "--out",
+        metavar = "DIR",
+        help = """
+            Folder in which the run folder is created: <dir>/<--name>_<timestamp>/.
+            Created if it does not exist. Default: results (in the current
+            folder).
+        """.trimIndent()
+    )
+
     private val svgMaxNodesOpt by option(
         "--svg-max-nodes",
         metavar = "COUNT",
@@ -597,7 +607,10 @@ class SearchCommand : CliktCommand(name = "search") {
             maxEpochs = maxEpochsOpt ?: multimodalityParams.maxEpochs
         )
 
-        outputParams = outputParams.copy(svgMaxNodes = svgMaxNodesOpt ?: outputParams.svgMaxNodes)
+        outputParams = outputParams.copy(
+            svgMaxNodes = svgMaxNodesOpt ?: outputParams.svgMaxNodes,
+            outDir = outOpt ?: outputParams.outDir
+        )
 
         dedupeParams = dedupeParams.copy(
             key = when (dedupeOpt) {

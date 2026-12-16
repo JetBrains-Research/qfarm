@@ -135,6 +135,16 @@ class ValidateCommand : CliktCommand(name = "validate") {
         """.trimIndent()
     ).double()
 
+    private val outOpt by option(
+        "--out",
+        metavar = "DIR",
+        help = """
+            Folder in which the run folder is created: <dir>/validation_<search run name>_<timestamp>/.
+            Created if it does not exist. Default: results (in the current
+            folder).
+        """.trimIndent()
+    )
+
     private val svgMaxNodesOpt by option(
         "--svg-max-nodes",
         metavar = "COUNT",
@@ -228,7 +238,10 @@ class ValidateCommand : CliktCommand(name = "validate") {
         metadata.finalFront?.let { org.jetbrains.bio.qfarm.params.finalFrontParams = it }
         metadata.dedupe?.let { org.jetbrains.bio.qfarm.params.dedupeParams = it }
 
-        outputParams = outputParams.copy(svgMaxNodes = svgMaxNodesOpt ?: outputParams.svgMaxNodes)
+        outputParams = outputParams.copy(
+            svgMaxNodes = svgMaxNodesOpt ?: outputParams.svgMaxNodes,
+            outDir = outOpt ?: outputParams.outDir
+        )
 
         initEnvironment(
             dataPath = dataPath,
