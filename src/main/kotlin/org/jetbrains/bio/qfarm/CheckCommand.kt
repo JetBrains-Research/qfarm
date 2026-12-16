@@ -301,6 +301,17 @@ class CheckCommand : CliktCommand(name = "check") {
                     "$name is constant: all usable values are ${formatCheckNumber(min)}."
                 )
             }
+
+            // an identifier used as a predictor can give false rules (#42); the target itself is not checked
+            if (columnIndex != rhsIndex) {
+                idLikeReasons(name, dataset.data.map { it[columnIndex] }, sortedColumns[columnIndex])?.let { why ->
+                    val arg = if (name.any { it.isWhitespace() }) "\"$name\"" else name
+                    issues += CheckIssue.Warning(
+                        "$name looks like an identifier ($why). An ID can give false rules; " +
+                                "if it is one, exclude it with --excl-cols $arg."
+                    )
+                }
+            }
         }
 
         // -------------------------------------------------------------
@@ -450,4 +461,30 @@ class CheckCommand : CliktCommand(name = "check") {
             throw ProgramResult(1)
         }
     }
+}
+
+
+/**
+ * Why a column looks like a row identifier (#42), or null. A column counts as one when its name looks like an ID
+ * (id, *_id, *ID), or when its values are whole numbers, all different, in at least 20 rows (a continuous measurement
+ * is also all different, hence the whole-number condition). Increasing or decreasing in row order is reported as
+ * extra evidence. [values] are in row order, [sorted] the same values sorted.
+ */
+internal fun idLikeReasons(name: String, values: List<Double>, sorted: DoubleArray): String? {
+    val present = values.filter { !it.isNaN() }
+    // id, sample_id, Sample_ID, patientID; not "valid" or "Idade" (the capital ID suffix is case-sensitive)
+    val nameLike = name.equals("id", ignoreCase = true) || name.endsWith("_id", ignoreCase = true) || name.endsWith("ID")
+    val whole = present.isNotEmpty() && present.all { it.isFinite() && it == Math.rint(it) }
+    val unique = sorted.size == present.size && (1 until sorted.size).all { sorted[it] != sorted[it - 1] }
+    val valueLike = whole && unique && present.size >= 20
+    if (!nameLike && !valueLike) return null
+    val why = mutableListOf<String>()
+    if (nameLike) why += "its name"
+    if (valueLike) why += "whole numbers, a different one in every row"
+    if (present.size >= 2) {
+        val up = (1 until present.size).all { present[it] > present[it - 1] }
+        val down = (1 until present.size).all { present[it] < present[it - 1] }
+        if (up) why += "increasing in row order" else if (down) why += "decreasing in row order"
+    }
+    return why.joinToString(", ")
 }

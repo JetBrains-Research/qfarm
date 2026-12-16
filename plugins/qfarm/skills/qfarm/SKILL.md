@@ -40,6 +40,12 @@ directory where you want results first.
 - It prints per-column quantiles, the resolved target range, `Positive labels: k / n` and
   `STATUS: READY|WARNING|ERROR`.
 - Do not search on `ERROR`. `WARNING` is searchable.
+- **Remove columns that are not real predictors before the search**: sample or patient IDs, row
+  indices (e.g. `Unnamed: 0` from pandas), dates of entry, and leaky proxies of the target (a column
+  derived from it, such as an age group when the target is age). Pass them to `--excl-cols`. `check`
+  warns about ID-like columns (name `id` / `*_id` / `*ID`, or whole numbers that differ in every
+  row), but only you can spot a leaky proxy: read the column list. An ID left in can give rules that
+  look significant and even validate.
 - **If positive labels are 0 or n, do not search.** A range matching no rows, or every row, makes the
   engine throw `Failed requirement` and then hang without exiting. `check` only warns about it.
 - The target range is closed (`lo ≤ y ≤ hi`). On a target with many ties, `90,100` can label far more

@@ -264,6 +264,9 @@ Warnings may include:
   warning, and the "Ignored columns" list of `search` / `validate`, name each one with the first
   such value and its data row
 - constant columns
+- columns that look like identifiers: named `id`, `*_id` or `*ID`, or whole numbers that differ in
+  every row (at least 20 rows); an ID used as a predictor can give false rules, so exclude it with
+  `--excl-cols` (the target column is not checked)
 - unusual RHS coverage
 - other non-blocking dataset properties
 
