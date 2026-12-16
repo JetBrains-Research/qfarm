@@ -46,8 +46,12 @@ directory where you want results first.
   warns about ID-like columns (name `id` / `*_id` / `*ID`, or whole numbers that differ in every
   row), but only you can spot a leaky proxy: read the column list. An ID left in can give rules that
   look significant and even validate.
-- **If positive labels are 0 or n, do not search.** A range matching no rows, or every row, makes the
-  engine throw `Failed requirement` and then hang without exiting. `check` only warns about it.
+- **If positive labels are 0 or n, do not search.** A range matching no rows, or every row, leaves
+  no AUC to compute; `check` reports it as an `ERROR` and `search` stops with the same message.
+- **Read `Positive labels: k / n` and tell the user when the smaller class is small** (`check` warns
+  below 20 rows). With few positives the tests have little power: real attributes are missed, and an
+  empty or small tree does not mean there is no signal. Suggest more rows or a wider target range
+  before searching. The same holds for a validation dataset.
 - The target range is closed (`lo ≤ y ≤ hi`). On a target with many ties, `90,100` can label far more
   than 10% of rows, because every row equal to the cut-off value is included. Read `k / n`.
 - Non-numeric columns are ignored, and a text token such as `NA` makes its whole column non-numeric.

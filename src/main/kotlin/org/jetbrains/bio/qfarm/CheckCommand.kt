@@ -406,6 +406,19 @@ class CheckCommand : CliktCommand(name = "check") {
                         issues += CheckIssue.Error(
                             "The selected RHS range contains every row (no negatives, AUC is undefined)."
                         )
+                    } else {
+                        // few rows in one class: the tests have little power (#49). The count matters, not the share:
+                        // 5% positives of 23,000 rows is plenty, 20% of 50 rows is not.
+                        val negatives = labels.size - positives
+                        val (small, cls) = if (positives <= negatives) positives to "positive" else negatives to "negative"
+                        if (small < FEW_CLASS_ROWS) {
+                            issues += CheckIssue.Warning(
+                                "Only $small $cls row(s) (${formatCheckNumber(100.0 * small / labels.size)}% of " +
+                                        "${labels.size}). With fewer than $FEW_CLASS_ROWS rows in a class the tests have " +
+                                        "little power: real attributes can be missed, so a small or empty tree does not " +
+                                        "mean there is no signal. Use more rows, or an RHS range that puts more rows in that class."
+                            )
+                        }
                     }
                 }
             } else {
@@ -488,3 +501,10 @@ internal fun idLikeReasons(name: String, values: List<Double>, sorted: DoubleArr
     }
     return why.joinToString(", ")
 }
+
+/**
+ * check warns when the smaller class has fewer rows than this (#49). With 20 positives a single attribute needs an AUC
+ * of about 0.68 to be found at alpha 0.05 with 80% power (Hanley & McNeil), and more after QFARM fits its intervals
+ * and corrects for the number of attributes.
+ */
+internal const val FEW_CLASS_ROWS = 20

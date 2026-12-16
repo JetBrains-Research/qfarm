@@ -268,6 +268,8 @@ Warnings may include:
   every row (at least 20 rows); an ID used as a predictor can give false rules, so exclude it with
   `--excl-cols` (the target column is not checked)
 - unusual RHS coverage
+- fewer than 20 rows in the smaller class (positives or negatives): the tests then have little
+  power, so real attributes can be missed and a small or empty tree does not mean there is no signal
 - other non-blocking dataset properties
 
 
