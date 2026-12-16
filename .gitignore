@@ -21,7 +21,13 @@ lets-plot-images
 # VS Code
 .vscode/
 
-.claude/
+# Claude Code: only the shared skills are tracked; local settings and other skills stay private
+.claude/*
+!.claude/skills/
+.claude/skills/*
+!.claude/skills/README.md
+!.claude/skills/ponytail/
+!.claude/skills/writing/
 QFARM_research_november/
 
 
@@ -48,7 +54,9 @@ nbbuild/
 dist/
 nbdist/
 .nb-gradle/
-/src/test/resources/
+# local test data stays out of git; resources next to test packages are tracked
+/src/test/resources/*
+!/src/test/resources/org/
 
 profile/
 

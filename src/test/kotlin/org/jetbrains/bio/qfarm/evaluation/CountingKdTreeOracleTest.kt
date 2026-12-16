@@ -22,7 +22,7 @@ class CountingKdTreeOracleTest {
     @Test
     fun `countRange and supportRange match linear scan on binary and discrete query`() {
         val dataset = toyDataset()
-        val attributes = listOf(1, 2) // binary_gender, discrete_score
+        val attributes = listOf(1, 2) // binary_flag, discrete_score
         val bounds = computeTestBounds(dataset)
         val discreteInfo = computeTestDiscreteInfo(dataset, maxDistinct = 6)
 
@@ -43,7 +43,7 @@ class CountingKdTreeOracleTest {
     @Test
     fun `countRange and supportRange match linear scan on nondiscrete and continuous query`() {
         val dataset = toyDataset()
-        val attributes = listOf(3, 4) // age_years, glucose
+        val attributes = listOf(3, 4) // integer_like, continuous
         val bounds = computeTestBounds(dataset)
         val discreteInfo = computeTestDiscreteInfo(dataset, maxDistinct = 6)
 
@@ -135,7 +135,7 @@ class CountingKdTreeOracleTest {
     @Test
     fun `countRange and supportRange match linear scan for one-dimensional binary tree`() {
         val dataset = toyDataset()
-        val attributes = listOf(1) // binary_gender
+        val attributes = listOf(1) // binary_flag
         val bounds = computeTestBounds(dataset)
         val discreteInfo = computeTestDiscreteInfo(dataset, maxDistinct = 6)
 
@@ -263,7 +263,7 @@ class CountingKdTreeOracleTest {
     @Test
     fun `countRange and supportRange match linear scan with repeated discrete values`() {
         val dataset = DatasetWithHeader(
-            header = listOf("rhs", "gender", "score"),
+            header = listOf("rhs", "flag", "score"),
             data = listOf(
                 doubleArrayOf(1.0, 0.0, 0.0),
                 doubleArrayOf(0.0, 0.0, 0.0),
@@ -291,7 +291,7 @@ class CountingKdTreeOracleTest {
                     oracle = oracle,
                     queryMin = doubleArrayOf(1.0, 2.0),
                     queryMax = doubleArrayOf(1.0, 3.0),
-                    queryId = "discrete-gender-score"
+                    queryId = "discrete-flag-score"
                 )
 
                 assertKdEqualsLinear(
@@ -561,10 +561,10 @@ class CountingKdTreeOracleTest {
         DatasetWithHeader(
             header = listOf(
                 "rhs",
-                "binary_gender",     // binary: 0/1
+                "binary_flag",       // binary: 0/1
                 "discrete_score",    // small discrete: 0..5
-                "age_years",         // non-discrete integer-like: many possible values
-                "glucose"            // continuous
+                "integer_like",      // non-discrete integer-like: many possible values
+                "continuous"         // continuous
             ),
             data = listOf(
                 doubleArrayOf(1.0, 0.0, 0.0, 30.0,  82.5),
