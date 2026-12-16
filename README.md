@@ -846,7 +846,10 @@ Both `search` and `validate` commands produce a full set of result files inside 
   Tabular export of fronts (attribute combinations) and their metrics. The `plots` column carries the same coloured bars. For `validate`, two columns follow `auc`: `status` (the node's verdict: `OK`, `MISSING:<attributes>`, `ROC_FAIL`, `DIST_FAIL` or `PARENT_FAIL`, as in `validation_summary.txt`) and `dist` (its smoothed-Spearman distance); both are empty on the `START` row.
 
 - `representative_rules_table.tsv`  
-  Selected subset of representative rules from the leaf nodes' final fronts (with an `epoch` column). `pValue` … `covariance` are the node's DeLong test against its parent; `nodeAuc`, `randomAucP` and `randomAucPAdjusted` (last columns) are filled only for depth-1 nodes, which are tested against the random-AUC baseline instead. A missing value is an empty cell.
+  Selected subset of representative rules from the final fronts of the **leaf nodes only** (nodes without children), in
+  `search` and in `validate`: a node that has children, e.g. a depth-1 node whose child passed, is not in this file even
+  when it is significant or validated `OK`. Every node is in `final_rules_table.csv` and `tree.jsonl`. With an `epoch`
+  column. `pValue` … `covariance` are the node's DeLong test against its parent; `nodeAuc`, `randomAucP` and `randomAucPAdjusted` (last columns) are filled only for depth-1 nodes, which are tested against the random-AUC baseline instead. A missing value is an empty cell.
 
 - `log.jsonl`  
   NDJSON log with detailed step-by-step execution (serves as input for validation procedure). The first line holds the hyperparameters and stop-criterion settings.

@@ -214,8 +214,9 @@ In `results/<name>_<ts>/`:
   - `p` is the DeLong test against the parent, or, at depth 1, the Bonferroni-adjusted test against
     random columns.
   - The sparklines show where the front's intervals concentrate (20 bins over the column's rows).
-- `representative_rules_table.tsv`: the engine's own sample of front rules. It has readable ranges,
-  support, confidence, lift and TP/FP/TN/FN, and is grouped by `attributes`.
+- `representative_rules_table.tsv`: the engine's own sample of front rules, **for leaf nodes only**
+  (a node with children is not in it; use `tree.jsonl` or `final_rules_table.csv` for every node). It
+  has readable ranges, support, confidence, lift and TP/FP/TN/FN, and is grouped by `attributes`.
 - `tree.jsonl`: the full fronts. Each `"type":"node"` line has `key`, `nID`, `depth`, `parent_key`,
   `attributes` and `rules[]`. Each rule has `tp`, `fp`, `tn`, `fn`, `support`, `confidence` and
   `conditions[]`, each condition being `{attribute, kind, lo, hi, p_lo, p_hi}`. `kind` is
