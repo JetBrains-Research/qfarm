@@ -54,7 +54,7 @@ fun loadTreeJsonl(file: File): TreeRun {
             }
         )
     }
-    require(nodes.isNotEmpty()) { "$file contains no nodes" }
+    // no nodes (a search that found no rules) is allowed here; AnalyzeCommand reports it as "nothing to analyze"
     return TreeRun(meta, nodes)
 }
 

@@ -86,6 +86,10 @@ class AnalyzeCommand : CliktCommand(name = "analyze") {
         System.setProperty("java.awt.headless", "true")
         try {
             analyze()
+        } catch (e: IllegalArgumentException) {
+            // a bad input (missing file, wrong data, malformed tree) is a one-line error, not a stack trace
+            System.err.println("Error: ${e.message ?: e}")
+            exitProcess(1)
         } catch (e: Throwable) {
             e.printStackTrace()
             exitProcess(1)
@@ -95,11 +99,17 @@ class AnalyzeCommand : CliktCommand(name = "analyze") {
 
     private fun analyze() {
         val treeFile = File(treePath)
+        require(treeFile.isFile) { "$treePath does not exist or is not a file." }
         val out = outOpt?.let(::File) ?: File(treeFile.absoluteFile.parentFile, "analysis")
-        out.mkdirs()
         val topFrac = flagTopFrac.takeIf { it > 0 }
 
         val run = loadTreeJsonl(treeFile)
+        if (run.nodes.isEmpty()) {
+            // a search that found no rules is a normal result: nothing to analyze, exit 0, no analysis folder (as validate, #43)
+            println("The search found no rules ($treePath has no nodes); nothing to analyze.")
+            return
+        }
+        out.mkdirs()
         println("${run.nodes.size} nodes from $treeFile")
         val sc = computeScores(run, dataPath, out)
         if (sc.nodes.size < 2) {
