@@ -58,10 +58,10 @@ fun loadTreeJsonl(file: File): TreeRun {
     return TreeRun(meta, nodes)
 }
 
-/** Per-donor scores: scores[j][i] = number of rules of node j covering donor i. */
+/** Per-row scores: scores[j][i] = number of rules of node j covering row i. */
 class NodeScores(
     val nodes: List<TreeNode>,
-    val donorIds: IntArray,
+    val rowIds: IntArray,
     val y: BooleanArray,
     val scores: List<IntArray>
 ) {
@@ -153,14 +153,14 @@ fun computeScores(run: TreeRun, dataPath: String, out: File): NodeScores {
 
     val result = NodeScores(run.nodes, kept, y, scores)
     val dir = File(out, "scores").apply { mkdirs() }
-    writeCsv(File(dir, "scores.csv"), result.donorIds.indices.map { i ->
-        linkedMapOf<String, Any?>("donor_id" to result.donorIds[i], "y" to if (y[i]) 1 else 0) +
+    writeCsv(File(dir, "scores.csv"), result.rowIds.indices.map { i ->
+        linkedMapOf<String, Any?>("row_id" to result.rowIds[i], "y" to if (y[i]) 1 else 0) +
                 run.nodes.indices.associate { j -> run.nodes[j].key to scores[j][i] }
     })
     writeCsv(File(dir, "rule_check.csv"), ruleRows)
     writeCsv(File(dir, "node_check.csv"), nodeRows)
     val mismatched = ruleRows.count { it["status"] != "exact" }
-    println("scores for ${run.nodes.size} nodes, ${y.size} donors; rules not reproduced: $mismatched -> $dir")
+    println("scores for ${run.nodes.size} nodes, ${y.size} rows; rules not reproduced: $mismatched -> $dir")
     return result
 }
 

@@ -40,18 +40,8 @@ directory where you want results first.
 - It prints per-column quantiles, the resolved target range, `Positive labels: k / n` and
   `STATUS: READY|WARNING|ERROR`.
 - Do not search on `ERROR`. `WARNING` is searchable.
-- **Remove columns that are not real predictors before the search**: sample or patient IDs, row
-  indices (e.g. `Unnamed: 0` from pandas), dates of entry, and leaky proxies of the target (a column
-  derived from it, such as an age group when the target is age). Pass them to `--excl-cols`. `check`
-  warns about ID-like columns (name `id` / `*_id` / `*ID`, or whole numbers that differ in every
-  row), but only you can spot a leaky proxy: read the column list. An ID left in can give rules that
-  look significant and even validate.
-- **If positive labels are 0 or n, do not search.** A range matching no rows, or every row, leaves
-  no AUC to compute; `check` reports it as an `ERROR` and `search` stops with the same message.
-- **Read `Positive labels: k / n` and tell the user when the smaller class is small** (`check` warns
-  below 20 rows). With few positives the tests have little power: real attributes are missed, and an
-  empty or small tree does not mean there is no signal. Suggest more rows or a wider target range
-  before searching. The same holds for a validation dataset.
+- **If positive labels are 0 or n, do not search.** A range matching no rows, or every row, makes the
+  engine throw `Failed requirement` and then hang without exiting. `check` only warns about it.
 - The target range is closed (`lo ≤ y ≤ hi`). On a target with many ties, `90,100` can label far more
   than 10% of rows, because every row equal to the cut-off value is included. Read `k / n`.
 - Input can be `.csv`, `.tsv`, `.csv.gz` or `.tsv.gz`.
@@ -148,8 +138,8 @@ cheap epochs can double the cheap phase; `--max-epochs-cheap 1` turns them off.
 | Flag | Default | Intuition |
 |---|---|---|
 | `--rhs` | — | Target column (numeric). |
-| `--rhs-range-percentile` | — | `lo,hi`, numbers 0–100; fractions work (`90.5,100`). `90,100` = "top 10%". The quantile is converted to an absolute value once, and that value is what gets stored and reused by `validate` (`validate --rhs-from recompute` takes the quantile of the validation data instead). |
-| `--rhs-range` | — | Absolute range `lo,hi`. `MIN`/`MAX` stand for the column's extremes, e.g. `4.0,MAX`. Use it when the threshold has a domain meaning (e.g. a clinical cut-off). Give exactly one of the two range flags. |
+| `--rhs-range-percentile` | — | `lo,hi`, numbers 0–100; fractions work (`90.5,100`). `90,100` = "top 10%". The quantile is converted to an absolute value once, and that value is what gets stored and reused by `validate`. |
+| `--rhs-range` | — | Absolute range `lo,hi`. `MIN`/`MAX` stand for the column's extremes, e.g. `4.0,MAX`. Use it when the threshold has a meaning in the domain, for example a fixed limit. Give exactly one of the two range flags. |
 | `--excl-cols` | — | Comma-separated columns kept out of rules: IDs, row indices, leaky proxies of the target (a column derived from y finds a trivial perfect rule and crowds out everything else), and columns the validation set lacks. |
 | `--name` | `test_run` | Prefix of the results directory. A `/` creates subfolders: `tuning/run1` writes to `results/tuning/run1_<ts>/`. |
 | `--seed` | 42 | Seeds every evolution (derived from seed + attribute set) and the null. Evolutions are parallel, so the same seed can still give slightly different trees. To judge stability, re-run with 2–3 seeds rather than trusting one tree. |
@@ -166,9 +156,8 @@ the tree. Asking for "low values" is just `0,10`.
 | `--min-support` | 1 | Fewest rows a rule's antecedent may match. **The most useful overfitting guard.** At 1, the pure end of each front is a handful of rows with confidence 1.0, and these inflate AUC on the search set and fail validation. A sensible floor is ~1–2% of n, or ≥ 10–20 rows. It also narrows the random-AUC null, which keeps the comparison fair. |
 | `--max-support` | 1 000 000 | Most rows a rule's antecedent may match. Lower it (e.g. 2–5 × #positives) to drop the broad, low-confidence end of the front and focus on enriched pockets. |
 
-Support is an **absolute row count**. When the validation set has a different size, use
-`validate --support-from scale` (same share of the rows) or pass `--min-support`/`--max-support`
-(it otherwise reuses the search values).
+Support is an **absolute row count**. When the validation set has a different size, pass scaled
+`--min-support`/`--max-support` to `validate` (it otherwise reuses the search values).
 
 ### 3.3 Tree size and significance
 
@@ -258,9 +247,11 @@ In `results/<name>_<ts>/`:
   - `p` is the DeLong test against the parent, or, at depth 1, the Bonferroni-adjusted test against
     random columns.
   - The sparklines show where the front's intervals concentrate (20 bins over the column's rows).
-- `representative_rules_table.tsv`: the engine's own sample of front rules, **for leaf nodes only**
-  (a node with children is not in it; use `tree.jsonl` or `final_rules_table.csv` for every node). It
-  has readable ranges, support, confidence, lift and TP/FP/TN/FN, and is grouped by `attributes`.
+    Each bin is coloured by the epoch whose rules cover it (legend at the top of the file; blue =
+    epoch 1, red = 2, green = 3, orange = 4, mixed shares blend). The colours are 256-colour ANSI
+    codes: read the file with `cat` or `less -R`, or strip them (see below) to show it as plain text.
+- `representative_rules_table.tsv`: the engine's own sample of front rules. It has readable ranges,
+  support, confidence, lift, TP/FP/TN/FN and `epoch`, and is grouped by `attributes`.
 - `tree.jsonl`: the full fronts. Each `"type":"node"` line has `key`, `nID`, `depth`, `parent_key`,
   `attributes`, `rules[]` and `final_front` (intercept and fit status; `fit_fallback: true` means
   the node fell back to count scores). Each rule has `tp`, `fp`, `tn`, `fn`, `support`,

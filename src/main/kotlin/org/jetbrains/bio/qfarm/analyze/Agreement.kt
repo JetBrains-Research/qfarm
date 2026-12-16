@@ -6,10 +6,10 @@ import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.sqrt
 
-/** Class names used in all outputs: donors inside (positive) or outside (negative) the RHS range. */
+/** Class names used in all outputs: rows inside (positive) or outside (negative) the RHS range. */
 val CLASSES = listOf("positive" to true, "negative" to false)
 
-/** Flag threshold of a node: a fixed score, or the score flagging its top fraction of all donors (ties included). Score 0 is never flagged. */
+/** Flag threshold of a node: a fixed score, or the score flagging its top fraction of all rows (ties included). Score 0 is never flagged. */
 fun flagThreshold(s: IntArray, scoreMin: Int, topFrac: Double?): Int {
     if (topFrac == null) return max(scoreMin, 1)
     val desc = s.sortedDescending()
