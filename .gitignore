@@ -26,6 +26,7 @@ lets-plot-images
 !.claude/skills/
 .claude/skills/*
 !.claude/skills/README.md
+!.claude/skills/changelog/
 !.claude/skills/ponytail/
 !.claude/skills/writing/
 QFARM_research_november/
