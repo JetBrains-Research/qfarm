@@ -12,7 +12,7 @@ plugins {
 }
 
 // QFARM application version
-version = "0.1"
+version = "0.8"
 group = "org.jetbrains.bio"
 
 repositories {

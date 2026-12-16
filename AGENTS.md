@@ -22,13 +22,14 @@ it, how to choose the parameters and how to read the results.
 
 ## Skills for work on the repository
 
-Two skills in `.claude/skills/` apply to changes in this repository. Claude Code finds them by
+Three skills in `.claude/skills/` apply to changes in this repository. Claude Code finds them by
 itself. Other agents MUST read a skill's `SKILL.md` before the task that it covers.
 
 | Skill | File | Use it for |
 |---|---|---|
 | `writing` | [`.claude/skills/writing/SKILL.md`](.claude/skills/writing/SKILL.md) | Every text that a person or an agent reads later: the README, a PR description, a commit message, an issue, a skill. It decides how the text is written. |
 | `ponytail` | [`.claude/skills/ponytail/SKILL.md`](.claude/skills/ponytail/SKILL.md) | Every code change. It asks for the smallest change that fully solves the task, and a short reply. |
+| `changelog` | [`.claude/skills/changelog/SKILL.md`](.claude/skills/changelog/SKILL.md) | Every commit with a change that a user or a contributor would want to know about, and every release. It decides what goes into `CHANGELOG.md`, how versions are numbered and when a version gets a git tag. |
 
 Agents MUST NOT edit `writing` unless the user asks for it. Agents MUST NOT edit `ponytail`: it is a
 copy of an external skill. [`.claude/skills/README.md`](.claude/skills/README.md) gives its source,
