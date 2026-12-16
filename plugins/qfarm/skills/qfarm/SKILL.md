@@ -17,8 +17,8 @@ Needs **Java 21 or newer**. Older Java fails at startup with `LinkageError` /
 ```bash
 mkdir -p ~/.qfarm && cd ~/.qfarm
 curl -fL -o qfarm.jar \
-  "https://teamcity.jetbrains.com/guestAuth/app/rest/builds/buildType:BioLabs_QFarm,number:31,branch:(default:any)/artifacts/content/qfarm-0.1.31.jar"
-shasum -a 256 qfarm.jar   # 0.1.31: 0bdddd2a1283be3a95e63cecc56c2d660cadd226443734979bb9697abbf6fcb5
+  "https://teamcity.jetbrains.com/guestAuth/app/rest/builds/buildType:BioLabs_QFarm,number:32/artifacts/content/qfarm-0.1.32.jar"
+shasum -a 256 qfarm.jar   # 0.1.32: 9769ae1d009a2ce29330af63f45f85fcfd2d4e7af2795623cab5826bdb7d6630
 # Wrapper script. The locale flags stop the text reports printing 0,95 for 0.95.
 printf '#!/bin/sh\nexec java -Duser.language=en -Duser.country=US $QFARM_JAVA_OPTS -jar "$HOME/.qfarm/qfarm.jar" "$@"\n' > qfarm
 chmod +x qfarm
@@ -26,7 +26,7 @@ chmod +x qfarm
 
 To get a newer build from `main`, find the latest build number and artifact name, then use them in the URL above:
 `curl -s -H 'Accept: application/json' 'https://teamcity.jetbrains.com/guestAuth/app/rest/builds/buildType:BioLabs_QFarm,status:SUCCESS,count:1?fields=number,artifacts(file(name))'`.
-These instructions were verified on 0.1.31. On a newer build, check `java -jar qfarm.jar search --help`.
+These instructions were verified on 0.1.32. On a newer build, check `java -jar qfarm.jar search --help`.
 
 ## 2. Run it
 
