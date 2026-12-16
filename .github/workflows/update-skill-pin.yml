@@ -1,0 +1,56 @@
+name: Update the QFARM skill pin
+
+# Opens a PR that pins the QFARM skill to the latest successful TeamCity build of main.
+# A person reviews the skill's text against the new build and merges the PR.
+on:
+  schedule:
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - id: pin
+        run: .github/scripts/update-skill-pin.sh
+      - if: steps.pin.outputs.version != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.pin.outputs.version }}
+          FROM: ${{ steps.pin.outputs.from }}
+          TO: ${{ steps.pin.outputs.to }}
+          SAME: ${{ steps.pin.outputs.same }}
+        run: |
+          branch="skill/qfarm-$VERSION"
+          if git ls-remote --exit-code --heads origin "$branch" > /dev/null; then
+            echo "Branch $branch exists already."
+            exit 0
+          fi
+          git switch -c "$branch"
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -am "qfarm skill: pin $VERSION"
+          git push origin "$branch"
+          {
+            echo "Pins the QFARM skill to \`qfarm-$VERSION.jar\`, the latest successful TeamCity build of \`main\` (commit $TO)."
+            echo "The smoke test passed: every option that the skill names exists, and \`check\`, \`search\` and \`validate\` ran on generated data."
+            echo
+            if [ "$SAME" = true ]; then
+              echo "The jar has the same content as the pinned jar. Only \`META-INF/MANIFEST.MF\` differs, which holds the version and the commit. So the skill's text needs no change."
+            else
+              echo "**Before you merge:** the jar's content differs from the pinned jar. Check that the skill's text still describes this build. These commits changed \`src/\` since the pinned build:"
+              echo
+              git log --no-merges --format='- %h %s' "$FROM..$TO" -- src || echo "- (the commits could not be listed)"
+            fi
+          } > "$RUNNER_TEMP/body.md"
+          gh pr create --title "qfarm skill: pin $VERSION" --body-file "$RUNNER_TEMP/body.md"
