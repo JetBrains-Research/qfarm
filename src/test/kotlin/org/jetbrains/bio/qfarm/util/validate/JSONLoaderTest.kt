@@ -9,6 +9,8 @@ import org.jetbrains.bio.qfarm.params.HyperParameters
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 
 class JSONLoaderTest {
 
@@ -35,5 +37,14 @@ class JSONLoaderTest {
         }
         val order = loadRulesJson(file.path).rules.map { it.rule.joinToString("+") }
         assertEquals(listOf("a", "e", "c", "a+b", "a+d"), order)
+    }
+
+    @Test
+    fun `a tree jsonl is named as such and the log jsonl of the same folder is asked for`() {
+        val dir = kotlin.io.path.createTempDirectory("qfarm-run").toFile().apply { deleteOnExit() }
+        val tree = File(dir, "tree.jsonl").apply { deleteOnExit() }
+        tree.writeText("""{"type":"metadata","schema_version":11,"rhs":{"attribute":"y","lo":0.0,"hi":1.0}}""" + "\n")
+        val e = assertFailsWith<IllegalArgumentException> { loadRulesJson(tree.path) }
+        assertTrue("tree.jsonl" in e.message!! && File(dir, "log.jsonl").path in e.message!!, e.message)
     }
 }

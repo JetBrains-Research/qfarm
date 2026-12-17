@@ -35,6 +35,11 @@ were all published as `0.1.<build>`:
 - `build.gradle.kts` sets version 0.8, so the jars of `main` are named `0.8.<build>` from now on.
 - The QFARM skill pins `0.1.32` ([#96]).
 
+### Fixed
+
+- `validate --rules <tree.jsonl>` says that the file is a `tree.jsonl` and names the `log.jsonl`
+  of the same run folder, instead of a Kotlin serialization error ([#97]).
+
 ## [0.8] - 2026-12-16
 
 ### Added
@@ -284,3 +289,4 @@ were all published as `0.1.<build>`:
 [#93]: https://github.com/JetBrains-Research/qfarm/issues/93
 [#95]: https://github.com/JetBrains-Research/qfarm/pull/95
 [#96]: https://github.com/JetBrains-Research/qfarm/pull/96
+[#97]: https://github.com/JetBrains-Research/qfarm/issues/97
