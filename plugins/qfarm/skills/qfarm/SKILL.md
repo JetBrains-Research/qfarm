@@ -79,7 +79,9 @@ Runs take seconds to hours. Run long ones in the background and read progress fr
 - Output goes to `results/validation_myrun_<ts>/validation_summary.txt`.
 - All settings of the original run are restored from `log.jsonl`. Settings that an older log lacks
   take the current defaults, so validating an older run uses the current method.
-- Pass `log.jsonl`, **not** `tree.jsonl`; the engine stops with a parse error (`Cannot read …`) on the latter.
+- Pass `log.jsonl`, **not** `tree.jsonl`. On a `tree.jsonl` the engine stops with
+  `Cannot read …/tree.jsonl: this is a tree.jsonl; validate needs the run's log.jsonl: …/log.jsonl`.
+  Jars up to 0.1.32 print a Kotlin serialization error instead.
 - The validation CSV must contain the target column and **every column that appears in a rule**,
   as numeric columns. Otherwise `validate` stops and names the columns. Either fix the columns, or
   re-run the search with `--excl-cols` set to the columns the validation set lacks.

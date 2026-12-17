@@ -40,6 +40,10 @@ fun loadRulesJson(path: String): LoadedRulesFile {
             when (type) {
 
                 "metadata" -> {
+                    // only tree.jsonl has schema_version; it sits next to the log.jsonl that validate reads (#97)
+                    require("schema_version" !in obj) {
+                        "this is a tree.jsonl; validate needs the run's log.jsonl: ${File(file.parentFile, "log.jsonl").path}"
+                    }
                     metadata = json.decodeFromJsonElement<RunMetadata>(obj)
                 }
 
