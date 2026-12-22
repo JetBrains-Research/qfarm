@@ -26,7 +26,8 @@ fun topRange(
     env: EvolutionEnvironment = GLOBAL_ENV,
     popSize: Int = hp.popSizeFull,
     generationCount: Int = hp.maxGenFull,
-    label: String = "🏆"
+    label: String = "🏆",
+    extraSeeds: List<org.jetbrains.bio.qfarm.evaluation.scan.ScanBox> = emptyList()
 ): ScoredFront {
 
     println("\n${PURPLE}$label : SEARCHING FOR THE BEST RANGE OF ${attributes.map { idx -> env.columnNames[idx]}} ... $RESET")
@@ -59,7 +60,8 @@ fun topRange(
                     env = env,
                     oracle = it,
                     evolutionSeed = evolutionSeed,
-                    phase = phase
+                    phase = phase,
+                    extraSeeds = extraSeeds
                 )
             }
 
@@ -158,7 +160,9 @@ fun fullTopRange(
     parentFront: ISeq<Phenotype<AttributeGene, Vec<DoubleArray>>>? =
         EvolutionContext.frontStack.lastOrNull()?.front,
     parentEpochs: IntArray? =
-        EvolutionContext.frontStack.lastOrNull()?.evolution?.ruleEpochs
+        EvolutionContext.frontStack.lastOrNull()?.evolution?.ruleEpochs,
+    /** --cheap-phase scan: the candidate's scan boxes, extra seeds of the first population. */
+    extraSeeds: List<org.jetbrains.bio.qfarm.evaluation.scan.ScanBox> = emptyList()
 ): ScoredFront {
 
     return topRange(
@@ -169,6 +173,7 @@ fun fullTopRange(
         env = env,
         popSize = hp.popSizeFull,
         generationCount = hp.maxGenFull,
-        label = "🏆 FULL SEARCH"
+        label = "🏆 FULL SEARCH",
+        extraSeeds = extraSeeds
     )
 }

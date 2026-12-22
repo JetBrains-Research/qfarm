@@ -53,6 +53,8 @@ data class RunMetadata(
     val finalFront: org.jetbrains.bio.qfarm.params.FinalFrontParams? = null,
     /** Duplicate settings (--dedupe); null in logs written before they existed. */
     val dedupe: org.jetbrains.bio.qfarm.params.DedupeParams? = null,
+    /** Cheap-phase settings (--cheap-phase); null in logs written before they existed. */
+    val cheapScan: org.jetbrains.bio.qfarm.params.CheapScanParams? = null,
 )
 
 @Serializable
@@ -109,6 +111,7 @@ class RuleTreeJsonWriter(
             multimodality = org.jetbrains.bio.qfarm.params.multimodalityParams,
             finalFront = org.jetbrains.bio.qfarm.params.finalFrontParams,
             dedupe = org.jetbrains.bio.qfarm.params.dedupeParams,
+            cheapScan = org.jetbrains.bio.qfarm.params.cheapScanParams,
         )
         writer.appendLine(json.encodeToString(meta))
         writer.flush()

@@ -90,7 +90,9 @@ fun runEvolution(
     evolutionSeed: Long,
     phase: EvolutionPhase,
     stop: StopCriterionParams = stopParams,
-    multimodality: MultimodalityParams = multimodalityParams
+    multimodality: MultimodalityParams = multimodalityParams,
+    /** --cheap-phase scan with seeds: boxes of the candidate's scan, added to the first population after the parent's rules. */
+    extraSeeds: List<org.jetbrains.bio.qfarm.evaluation.scan.ScanBox> = emptyList()
 ): EvolutionRun {
 
     return RandomRegistry.with(SplittableRandom(evolutionSeed)) {
@@ -144,11 +146,21 @@ fun runEvolution(
 
         val engine = buildEngine(weighted = false)
 
-        val initGenotypes = parentFront?.map {
+        val parentSeeds = parentFront?.map {
             normalizeSeedGenotype(
                 genotype = it.genotype(),
                 cfg = cfg
             )
+        }
+
+        // scan boxes: at most a third of the population, evenly spread over the boxes; a box that breaks a gene
+        // constraint is left out
+        val initGenotypes = if (extraSeeds.isEmpty()) parentSeeds else {
+            val fromParent = parentSeeds ?: ISeq.empty()
+            val limit = min(popSize / 3, (popSize - fromParent.size()).coerceAtLeast(0))
+            val boxes = org.jetbrains.bio.qfarm.evaluation.scan.CheapScan.thinSeeds(extraSeeds, limit)
+                .mapNotNull { org.jetbrains.bio.qfarm.evaluation.scan.CheapScan.seedGenotype(it, cfg) }
+            fromParent.append(boxes)
         }
 
         val padded = if (initGenotypes == null) {

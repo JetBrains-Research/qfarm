@@ -32,13 +32,17 @@ data class CandidateAddition(
     val testAuc: Double? = null,
     val randomAucP: Double? = null,
     val randomAucAdjustedP: Double? = null,
-    val randomAucPass: Boolean? = null
+    val randomAucPass: Boolean? = null,
+
+    /** The cheap phase's result for this addition (tree.jsonl node.cheap). */
+    val cheap: CheapCandidate? = null
 )
 
 fun evaluateAllAdditions(
     prefix: List<Int>,
     searchAttributes: List<Int>,
-    dataset: DatasetWithHeader = datasetWithHeader
+    dataset: DatasetWithHeader = datasetWithHeader,
+    cheap: Map<Int, CheapCandidate> = emptyMap()
 ): List<CandidateAddition> {
 
     val label = if (prefix.isEmpty()) "empty rule" else readLHS(prefix)
@@ -79,7 +83,8 @@ fun evaluateAllAdditions(
                 val candidateFront = fullTopRange(
                         attributes = prefix + attr,
                         parentFront = capturedParentFront,
-                        parentEpochs = effectiveParent?.evolution?.ruleEpochs
+                        parentEpochs = effectiveParent?.evolution?.ruleEpochs,
+                        extraSeeds = if (org.jetbrains.bio.qfarm.params.cheapScanParams.seeds) cheap[attr]?.boxes ?: emptyList() else emptyList()
                     )
 
                 if (isLevel1) {
@@ -109,7 +114,8 @@ fun evaluateAllAdditions(
                         testAuc = testAuc,
                         randomAucP = rawP,
                         randomAucAdjustedP = adjustedP,
-                        randomAucPass = adjustedP < hp.alphaThreshold
+                        randomAucPass = adjustedP < hp.alphaThreshold,
+                        cheap = cheap[attr]
                     )
 
                 } else {
@@ -128,7 +134,8 @@ fun evaluateAllAdditions(
                         attr = attr,
                         front = candidateFront,
                         deLong = delong,
-                        auc = delong.auc2
+                        auc = delong.auc2,
+                        cheap = cheap[attr]
                     )
                 }
             }

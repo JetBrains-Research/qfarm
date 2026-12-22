@@ -29,10 +29,18 @@ were all published as `0.1.<build>`:
   differs from the pinned jar, so the reviewer knows if the skill's text needs a check ([#95]).
 - `CHANGELOG.md`, git tags `v0.1` to `v0.8`, and a `changelog` skill that tells coding agents how
   to log changes and when to tag a version.
+- `search --cheap-phase scan` ranks the candidate attributes with an exact scan of boxes instead of
+  a cheap evolution. On Friedman #1 it picks an informative attribute much more often from depth 3
+  on, and it takes less time per candidate. The default stays `evolution`. `--scan-parent-rules`,
+  `--scan-max-boxes`, `--scan-window-sizes`, `--scan-grid-rows-per-cell`, `--scan-grid-max-bins`
+  and `--scan-seeds` set the scan.
+- `tree.jsonl` is schema 12. It reports how the cheap phase ranked each node (`cheap`), the
+  cheap-phase settings (`cheap_scan`) and the count and time of the scans (`cheap_scans`).
 
 ### Changed
 
 - `build.gradle.kts` sets version 0.8, so the jars of `main` are named `0.8.<build>` from now on.
+- `build.gradle.kts` sets version 0.9, for `--cheap-phase scan`.
 - The QFARM skill pins `0.1.32` ([#96]).
 
 ## [0.8] - 2026-12-16

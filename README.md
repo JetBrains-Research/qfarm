@@ -222,6 +222,7 @@ are in these classes:
 | Online epochs | `MultimodalityParams` |
 | Row scores | `FinalFrontParams` |
 | Duplicate rules | `DedupeParams` |
+| Cheap phase | `CheapScanParams` |
 
 ### How a search runs
 
@@ -335,6 +336,42 @@ For example, the test fired in 1% of the cheap evolutions on one wide real datas
 another.
 [Epochs in the outputs](#epochs-in-the-outputs) shows how to see the epochs in the results.
 
+### Cheap phase
+
+By default, the cheap phase runs one cheap evolution per candidate attribute. With
+`--cheap-phase scan`, an exact scan of boxes replaces these evolutions. Default runs do not use the
+scan. To use it, add `--cheap-phase scan` to the `search` command.
+
+The scan looks for boxes on the candidate's attributes. A box is a rule: one interval per
+attribute.
+
+- At depth 1, the boxes are windows of rows along the attribute. The scan finds the window with the
+  most positives for each window size. A window never splits equal values.
+- At depth 2 and deeper, the boxes come from two sources. The first source is every box of a grid
+  of percentile bins over the attributes. The second source is windows of the new attribute inside
+  the rows of up to `--scan-parent-rules` rules of the parent.
+- The scan keeps the box with the most positives for each support. It then keeps the Pareto set by
+  support and confidence, and at most `--scan-max-boxes` boxes of it, evenly spread.
+- The cheap online epochs then run on the boxes, with the same coverage test, weights, acceptance
+  and cap (`--max-epochs-cheap`) as in a cheap evolution. A later epoch scans again with the
+  weighted positives.
+- QFARM scores the boxes like the rules of a cheap front, with `--cheap-score` and `--roc-comp`, and
+  ranks the candidates by this AUC.
+- With `--scan-seeds on`, the boxes of a candidate seed the first population of its full evolution.
+  They take at most a third of the population, after the parent's rules.
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--cheap-phase` | `evolution` | `evolution`: one cheap evolution per candidate. `scan`: the box scan. |
+| `--scan-parent-rules` | 8 | With `scan`, at depth 2 and deeper: the number of parent rules whose rows are scanned for windows of the new attribute. The rules are spread evenly over the parent's supports. `0` uses the grid only. |
+| `--scan-max-boxes` | 40 | With `scan`: the most boxes per scan epoch. |
+| `--scan-window-sizes` | 0 | With `scan`: the number of window sizes tried, from the smallest to the largest support. The scan keeps the best window of each size. It applies at depth 1 and to the windows inside parent rules. `0` uses `--evo-full-pop` (500). |
+| `--scan-grid-rows-per-cell` | 8 | With `scan`, at depth 2 and deeper: the grid has (rows / this value) to the power 1/depth bins per attribute, at least 2 and at most `--scan-grid-max-bins`. |
+| `--scan-grid-max-bins` | 20 | With `scan`, at depth 2 and deeper: the most grid bins per attribute. |
+| `--scan-seeds` | `on` | With `scan`: `on` seeds the full evolution with the boxes. `off` seeds it with the parent's rules only. |
+
+`validate` does not run a cheap phase, so these options do not change it.
+
 ### Row scores
 
 A node reports every rule of its full evolution, after copies are removed. Each row gets a score
@@ -428,6 +465,7 @@ java -jar qfarm.jar search \
   --stop-std-per-pop 7 \
   --max-epochs 4 \
   --max-epochs-cheap 2 \
+  --cheap-phase evolution \
   --cheap-score same \
   --roc-score fitted \
   --fit-ridge 0.001 \
@@ -661,7 +699,8 @@ orange by their AUC. The tooltip of a node shows its AUC and p-value.
 `tree.jsonl` holds the retained rule tree and the rules on every node's Pareto front, at full
 precision. `search` and `validate` write it. It is JSON Lines, one record per line, like `log.jsonl`.
 Doubles are written with Kotlin `Double.toString`, so they round-trip exactly. Non-finite values are
-strings, for example `"NaN"`. The schema version is 11. Schema 11 dropped `delta_area` and
+strings, for example `"NaN"`. The schema version is 12. Schema 12 added `cheap` to the nodes,
+`cheap_scan` to the metadata and `cheap_scans` to the summary. Schema 11 dropped `delta_area` and
 `total_area`, added `test_auc`, and reports the `--roc-score` AUC as `auc` at depth 1 too.
 
 **Metadata record** (`"type": "metadata"`, the first line):
@@ -672,7 +711,7 @@ strings, for example `"NaN"`. The schema version is 11. Schema 11 dropped `delta
 | `qfarm_version`, `qfarm_commit`, `qfarm_dirty` | The version and build number of the jar, the git commit it was built from, and whether it was built with uncommitted changes. QFARM reads them from the running jar. They are `null` when the jar was built without git, or when QFARM runs from class folders. |
 | `validation_of` | The name of the validated run. Only `validate` writes it. |
 | `parameters` | All hyperparameters. |
-| `stop_criterion`, `multimodality`, `final_front`, `dedupe` | The settings of the stop criterion, the online epochs, the row scores and the duplicate rules. |
+| `stop_criterion`, `multimodality`, `final_front`, `dedupe`, `cheap_scan` | The settings of the stop criterion, the online epochs, the row scores, the duplicate rules and the cheap phase. |
 | `rhs` | `attribute`, `lo`, `hi`, and `given`: the `--rhs-range` or `--rhs-range-percentile` request behind them, when that request was applied to this dataset. |
 | `dataset` | `path`, `sha256`, `n_rows`, `columns` in input order, `n_pos`, `n_neg`. |
 | `conventions` | A description of every field, written into the file itself. |
@@ -694,6 +733,7 @@ strings, for example `"NaN"`. The schema version is 11. Schema 11 dropped `delta
 | `evolution` | The node's full evolution: `phase`, `population_size`, `max_generations` (cap per epoch), `generations` (total over the epochs), `epochs_run`, `seconds`, `evolve_seconds`, `stop_generation` (epoch 1), `dedupe_final_removed`. |
 | `final_front` | The score, the intercept and the fit status: `fit_converged`, `fit_kkt`, `fit_fallback`. `null` with `--roc-score count`. |
 | `validation` | Only `validate` writes it: `status`, `distance` and `distance_threshold`. The status is the verdict as in `final_rules_table.csv`. |
+| `cheap` | How the cheap phase ranked the node's attribute among its siblings: `phase`, `auc`, `rank` (1 is best), `candidates`, `seconds`, `epochs_run`, `epochs_kept`. With `--cheap-phase scan` also `boxes` (each with `epoch`, `support`, `positives`, and `lo` and `hi` per attribute) and `boxes_evaluated`. |
 | `rules` | The node's final Pareto front (see below). |
 
 **Rule** (an item of `rules`):
@@ -713,7 +753,8 @@ strings, for example `"NaN"`. The schema version is 11. Schema 11 dropped `delta
 | `runName`, `totalRuntimeSeconds`, `finishedAt` | |
 | `evolutions` | The count, generations and seconds, summed per phase, CHEAP and FULL. |
 | `epochs` | For full evolutions: how many ran an extra epoch and kept it, the cap hits, the coverage tests and how many of them said go. |
-| `epochs_cheap` | The same for cheap evolutions. |
+| `epochs_cheap` | The same for cheap evolutions, or for the cheap scans with `--cheap-phase scan`. |
+| `cheap_scans` | The count and the summed seconds of the cheap scans. |
 
 **Conventions.** Rule conditions and the RHS label use closed intervals: `lo <= x <= hi`. QFARM drops
 rows with a NaN RHS when it loads the dataset. ROC curves are not stored. You can rebuild them from
@@ -771,7 +812,7 @@ core/                  genes, chromosomes, mutation, support constraint
 evolution/             NSGA-II runs, rule-tree search (search/), stop criterion (stopping/),
                        online epochs and coverage test (coverage/), row scores and fitted
                        weights (selection/), duplicate rules (dedupe/)
-evaluation/            k-d tree rule counting, metrics, random-AUC baseline
+evaluation/            k-d tree rule counting, metrics, random-AUC baseline, cheap box scan (scan/)
 statistics/delong/     DeLong test
 compare/               label comparison used by validate (smoothed Spearman)
 output/                result files: fronts, logs, tree, tree.jsonl export

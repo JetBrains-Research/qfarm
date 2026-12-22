@@ -25,7 +25,7 @@ import java.io.File
 import java.security.MessageDigest
 import java.time.Instant
 
-const val TREE_JSON_SCHEMA_VERSION = 11
+const val TREE_JSON_SCHEMA_VERSION = 12
 
 /** Node key: same stem as the front_plots/<key>_pf.html files. */
 private fun nodeKey(path: List<Int>): String = attrsToFileName(path)
@@ -72,6 +72,7 @@ fun writeTreeJsonl(
         put("multimodality", Json { encodeDefaults = true }.encodeToJsonElement(org.jetbrains.bio.qfarm.params.multimodalityParams))
         put("final_front", Json { encodeDefaults = true }.encodeToJsonElement(org.jetbrains.bio.qfarm.params.finalFrontParams))
         put("dedupe", Json { encodeDefaults = true }.encodeToJsonElement(org.jetbrains.bio.qfarm.params.dedupeParams))
+        put("cheap_scan", Json { encodeDefaults = true }.encodeToJsonElement(org.jetbrains.bio.qfarm.params.cheapScanParams))
         put("rhs", buildJsonObject {
             put("attribute", columnNames[rightAttrIndex])
             put("lo", num(rightGene.lowerBound))
@@ -133,6 +134,17 @@ fun writeTreeJsonl(
                         "as they are). summary.epochs / summary.epochs_cheap: epoch counts of the full and of the cheap evolutions."
             )
             put(
+                "cheap",
+                "node.cheap: how the cheap phase ranked this addition among the candidates of its parent. phase: " +
+                        "metadata.cheap_scan.phase (EVOLUTION = cheap evolution, SCAN = exact box scan); auc: its cheap AUC " +
+                        "(the --cheap-score of the cheap rules or boxes); rank: its rank among candidates (1 = best); " +
+                        "seconds: wall time of its cheap evolution or scan (they run in parallel); epochs_run / epochs_kept: " +
+                        "its cheap online epochs. SCAN only: boxes = the kept boxes (epoch, support, positives, lo/hi per " +
+                        "attribute in node attribute order), they seed the full evolution when metadata.cheap_scan.seeds; " +
+                        "boxes_evaluated = boxes offered to the Pareto sets." +
+                        " summary.cheap_scans: count and summed seconds of the scans of the run."
+            )
+            put(
                 "stop_criterion",
                 "metadata.stop_criterion: settings of the criterion named in stop_criterion.criterion. crowding-stability " +
                         "(Rudenko and Schoenauer 2004): d(l) = largest finite crowding distance among the distinct " +
@@ -181,6 +193,9 @@ fun writeTreeJsonl(
             put("epochs_cheap", buildJsonObject {
                 for ((k, v) in org.jetbrains.bio.qfarm.evolution.coverage.CheapEpochTotals.snapshot()) put(k, v)
             })
+            put("cheap_scans", org.jetbrains.bio.qfarm.evolution.search.ScanTotals.snapshot().let { (count, sec) ->
+                buildJsonObject { put("count", count); put("seconds", num(sec)) }
+            })
             if (skippedParentFail != null)
                 put("skipped_parent_fail", JsonArray(skippedParentFail.map { a -> JsonArray(a.map(::JsonPrimitive)) }))
             put("finishedAt", Instant.now().toString())
@@ -222,6 +237,7 @@ private fun nodeJson(
     put("test_auc", num(meta["testAuc"] as? Double))
     put("random_auc_p", num(meta["randomAucP"] as? Double))
     put("random_auc_p_adjusted", num(meta["randomAucAdjustedP"] as? Double))
+    put("cheap", (meta["cheap"] as? org.jetbrains.bio.qfarm.evolution.search.CheapCandidate)?.let { c -> cheapJson(c, meta) } ?: JsonNull)
     if (meta.containsKey("failure")) {                       // validate: the node's verdict
         val v = org.jetbrains.bio.qfarm.output.validate.verdictOf(node)
         put("validation", buildJsonObject {
@@ -311,3 +327,25 @@ fun sha256(file: File): String? = runCatching {
     md.digest().joinToString("") { "%02x".format(it) }
 }.getOrNull()
 
+/** node.cheap: the cheap phase's result for the node's addition (see conventions.cheap). */
+private fun cheapJson(c: org.jetbrains.bio.qfarm.evolution.search.CheapCandidate, meta: Map<String, Any?>): JsonObject = buildJsonObject {
+    put("phase", org.jetbrains.bio.qfarm.params.cheapScanParams.phase.name)
+    put("auc", num(c.auc))
+    put("rank", meta["cheapRank"] as? Int)
+    put("candidates", meta["cheapCandidates"] as? Int)
+    put("seconds", num(c.seconds))
+    put("epochs_run", c.epochs?.epochsRun)
+    put("epochs_kept", c.epochs?.epochsKept)
+    if (org.jetbrains.bio.qfarm.params.cheapScanParams.scan) {
+        put("boxes_evaluated", c.boxesEvaluated)
+        put("boxes", buildJsonArray {
+            for (b in c.boxes) add(buildJsonObject {
+                put("epoch", b.epoch)
+                put("support", b.support)
+                put("positives", b.positives)
+                put("lo", JsonArray(b.lo.map { num(it) }))
+                put("hi", JsonArray(b.hi.map { num(it) }))
+            })
+        })
+    }
+}

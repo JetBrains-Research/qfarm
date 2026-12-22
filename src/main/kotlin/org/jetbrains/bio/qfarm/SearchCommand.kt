@@ -12,6 +12,7 @@ import org.jetbrains.bio.qfarm.params.stopParams
 import org.jetbrains.bio.qfarm.params.multimodalityParams
 import org.jetbrains.bio.qfarm.params.finalFrontParams
 import org.jetbrains.bio.qfarm.params.dedupeParams
+import org.jetbrains.bio.qfarm.params.cheapScanParams
 import org.jetbrains.bio.qfarm.params.RocScore
 import org.jetbrains.bio.qfarm.util.parseAbsoluteRange
 import org.jetbrains.bio.qfarm.util.parsePercentileRange
@@ -336,6 +337,52 @@ class SearchCommand : CliktCommand(name = "search") {
         help = "Cap on the epochs of a cheap evolution. Default: ${multimodalityParams.cheapMaxEpochs}."
     ).int().restrictTo(min = 1)
 
+    private val cheapPhaseOpt by option(
+        "--cheap-phase",
+        metavar = "PHASE",
+        help = """
+            How the cheap phase ranks the candidate additions. evolution
+            (default): a short evolution per candidate. scan: an exact scan of
+            windows (depth 1) and boxes (depth 2+, grid plus windows inside
+            the parent's rules), with the same cheap epochs; the boxes seed the
+            full evolution.
+        """.trimIndent()
+    ).choice("evolution", "scan")
+
+    private val scanParentRulesOpt by option(
+        "--scan-parent-rules", metavar = "COUNT",
+        help = "With --cheap-phase scan, depth 2+: parent rules whose rows are scanned for windows of the new " +
+                "attribute; 0 = grid boxes only. Default: ${cheapScanParams.parentRules}."
+    ).int().restrictTo(min = 0)
+
+    private val scanMaxBoxesOpt by option(
+        "--scan-max-boxes", metavar = "COUNT",
+        help = "With --cheap-phase scan, boxes kept per scan epoch, evenly spread over the Pareto staircase. " +
+                "Default: ${cheapScanParams.maxBoxes}."
+    ).int().restrictTo(min = 2)
+
+    private val scanWindowSizesOpt by option(
+        "--scan-window-sizes", metavar = "COUNT",
+        help = "With --cheap-phase scan: window sizes tried from min to max support, the best window per size " +
+                "(depth 1, and windows inside parent rules). 0 = --evo-full-pop. Default: 0."
+    ).int().restrictTo(min = 0)
+
+    private val scanGridRowsPerCellOpt by option(
+        "--scan-grid-rows-per-cell", metavar = "ROWS",
+        help = "With --cheap-phase scan, depth 2+: grid bins per attribute = (rows / ROWS)^(1/depth), at most " +
+                "--scan-grid-max-bins. Default: ${cheapScanParams.rowsPerCell}."
+    ).int().restrictTo(min = 1)
+
+    private val scanGridMaxBinsOpt by option(
+        "--scan-grid-max-bins", metavar = "BINS",
+        help = "With --cheap-phase scan, depth 2+: most grid bins per attribute. Default: ${cheapScanParams.maxBins}."
+    ).int().restrictTo(min = 2)
+
+    private val scanSeedsOpt by option(
+        "--scan-seeds", metavar = "on|off",
+        help = "With --cheap-phase scan, the scan boxes seed the full evolution. Default: on."
+    ).choice("on", "off")
+
     private val cheapScoreOpt by option(
         "--cheap-score",
         metavar = "SCORE",
@@ -605,6 +652,20 @@ class SearchCommand : CliktCommand(name = "search") {
         multimodalityParams = multimodalityParams.copy(
             cheapMaxEpochs = maxEpochsCheapOpt ?: multimodalityParams.cheapMaxEpochs,
             maxEpochs = maxEpochsOpt ?: multimodalityParams.maxEpochs
+        )
+
+        cheapScanParams = cheapScanParams.copy(
+            phase = when (cheapPhaseOpt) {
+                "scan" -> org.jetbrains.bio.qfarm.params.CheapPhase.SCAN
+                "evolution" -> org.jetbrains.bio.qfarm.params.CheapPhase.EVOLUTION
+                else -> cheapScanParams.phase
+            },
+            parentRules = scanParentRulesOpt ?: cheapScanParams.parentRules,
+            maxBoxes = scanMaxBoxesOpt ?: cheapScanParams.maxBoxes,
+            windowSizes = scanWindowSizesOpt ?: cheapScanParams.windowSizes,
+            rowsPerCell = scanGridRowsPerCellOpt ?: cheapScanParams.rowsPerCell,
+            maxBins = scanGridMaxBinsOpt ?: cheapScanParams.maxBins,
+            seeds = when (scanSeedsOpt) { "on" -> true; "off" -> false; else -> cheapScanParams.seeds }
         )
 
         outputParams = outputParams.copy(

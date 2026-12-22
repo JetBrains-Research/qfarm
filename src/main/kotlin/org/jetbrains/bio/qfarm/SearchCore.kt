@@ -39,6 +39,7 @@ fun runSearch() {
     org.jetbrains.bio.qfarm.evolution.coverage.CoveredRowsCache.reset()
     org.jetbrains.bio.qfarm.evolution.coverage.EpochTotals.reset()
     org.jetbrains.bio.qfarm.evolution.coverage.CheapEpochTotals.reset()
+    org.jetbrains.bio.qfarm.evolution.search.ScanTotals.reset()
 
     PROGRESS.runStarted()
 

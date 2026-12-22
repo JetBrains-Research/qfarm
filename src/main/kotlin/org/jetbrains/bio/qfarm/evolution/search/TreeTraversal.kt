@@ -159,7 +159,8 @@ fun treeTraversal(prefix: List<Int>) {
         val evaluated = evaluateAllAdditions(
             prefix = prefix,
             searchAttributes = selected,
-            dataset = datasetWithHeader
+            dataset = datasetWithHeader,
+            cheap = cheap.associateBy { it.attr }
         )
 
         val fullSeconds =
@@ -233,7 +234,10 @@ fun treeTraversal(prefix: List<Int>) {
                 "testAuc" to candidate.testAuc,
                 "randomAucP" to candidate.randomAucP,
                 "randomAucAdjustedP" to candidate.randomAucAdjustedP,
-                "randomAucPass" to candidate.randomAucPass
+                "randomAucPass" to candidate.randomAucPass,
+                "cheap" to candidate.cheap,
+                "cheapRank" to (cheap.sortedByDescending { it.auc }.indexOfFirst { it.attr == candidate.attr } + 1),
+                "cheapCandidates" to cheap.size
             )
         }
         val parentFrontForPlots = EvolutionContext.frontStack.lastOrNull()
