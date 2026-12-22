@@ -374,12 +374,11 @@ fun gainScoresFromWindows(nRows: Int, order: IntArray, windows: List<WindowRule>
 fun buildWindowSizes(
     minSupport: Int,
     maxSupport: Int,
-    nRows: Int
+    nRows: Int,
+    steps: Int = hp.popSizeFull
 ): List<Int> {
     val lo = minSupport.coerceIn(1, nRows)
     val hi = maxSupport.coerceIn(lo, nRows)
-
-    val steps = hp.popSizeFull
 
     if (hi - lo <= steps) {
         return (lo..hi).toList()
